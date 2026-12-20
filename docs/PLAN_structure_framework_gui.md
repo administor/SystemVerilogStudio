@@ -41,7 +41,7 @@ SystemVerilogStudio/
 │   ├── jetbrains/             # 原 jetbrains/
 │   └── demo/                  # 原 demo/（demo 设计文件 sub.sv/top.sv）
 ├── docs/                      # 已有（INTERFACES/ROADMAP/PLAN_*）
-├── pyproject.toml requirements.txt MANIFEST.in README*.md INSTALL.md USAGE.md DELIVERY.md DEPENDENCIES.md
+├── pyproject.toml requirements.txt MANIFEST.in README.md LICENSE THIRD_PARTY_NOTICES.md CHANGELOG.md
 └── .gitignore（补强：确认 build/dist/svstudio.egg-info/node_modules 均忽略；若被误跟踪则 git rm --cached）
 ```
 

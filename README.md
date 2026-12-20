@@ -82,6 +82,26 @@ svls --help                 # LSP 服务器
 svstudio symbols --file top.sv
 ```
 
+### 依赖一览
+
+**运行时（必需，随 pip 自动安装）**
+
+| 包 | 版本 | 用途 |
+|----|------|------|
+| `tree-sitter` | `>=0.22,<0.23` | 增量/流式解析（默认后端） |
+| `tree-sitter-systemverilog` | `>=0.2` | SystemVerilog 语法树 |
+| `pygls` | `==1.3.1` | LSP 服务器（`svls`） |
+
+**可选**：`pyslang`（高精度语义后端）、`pywebview`（原生窗口 GUI，缺失时回退浏览器）。
+按需安装：`pip install svstudio[gui]` / `svstudio[slang]`。
+
+**构建独立 exe 时**：`PyInstaller>=6.0`、`pywebview>=5.0`（可选 `Inno Setup` 打包安装包）。
+
+**前端资产**：Monaco Editor 0.45、vis-network 9.1.9、Codicons 均已 vendored 在 `svstudio/web/vendor/`，离线可用，无需联网构建。
+
+**验证工具链**：核心仿真器为 **Verilator 5.030**（内置于 `svstudio/tools/win/`，LGPL-3.0，独立子进程调用），
+另需 z3 4.13.0（约束随机化 SMT 求解器，内置）。版本、补丁与许可详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+
 ---
 
 ## 用法

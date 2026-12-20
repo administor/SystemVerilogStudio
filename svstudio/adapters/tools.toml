@@ -37,10 +37,13 @@ active = "normal"          # normal | vim
 #   svstudio/selftest/fixtures/uart_uvm/uvm_compat
 # A per-project descriptor's `sim_params.uvm_home` overrides this.
 [uvm]
-home = "C:/intelFPGA/20.1/modelsim_ase/verilog_src/uvm-1.2"
+# Empty = use the UVM bundled with this build (svstudio/vendor/uvm/uvm-1.2).
+# A stale dev-machine path used to live here; resolve_uvm_home() already falls
+# back to the bundled library, so we keep the shipped default portable.
+home = ""
 
 [simulator]
-active = "iverilog"        # iverilog | verilator | questa | make
+active = "verilator"       # verilator | iverilog | questa | make | ivl_uvm
 iverilog.path = "iverilog"
 iverilog.vvp = "vvp"
 # ivl_uvm: the UVM-bridge adapter. It runs the source-to-source transpiler
