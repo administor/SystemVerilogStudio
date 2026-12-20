@@ -60,10 +60,9 @@ tests/smoke/menu-test.html
 demo/.svrefactor_history.db
 .svstudio_history.db
 
-# --- IDE ---
+# --- IDE (local editor config not part of the source distro) ---
 .idea/
 .vscode/
-!.vscode/
 
 # --- OS ---
 Thumbs.db
