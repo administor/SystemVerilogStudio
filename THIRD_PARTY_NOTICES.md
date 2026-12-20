@@ -47,7 +47,7 @@ SystemVerilogStudio（版权所有 © 2026 Simon，All Rights Reserved By Simon�
 2. **保留声明**：所有第三方 vendored 文件均保留其原始 LICENSE / NOTICE 与文件头注释，
    未被统一文件头覆盖（统一文件头只应用于本项目自有源码）。
 3. **测试夹具**：`svstudio/selftest/fixtures/` 下的 UVM 示例来自上述开源仓库，保留其原始许可。
-4. 若您发现任何标注遗漏或许可冲突，请通过 QQ 1470240938 联系，我们将及时更正。
+4. 若您发现任何标注遗漏或许可冲突，请通过邮箱 1470240938@qq.com 联系，我们将及时更正。
 
 ---
 

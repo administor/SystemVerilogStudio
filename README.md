@@ -5,7 +5,7 @@
 
 > 产品名与可执行文件均为 **SystemVerilogStudio**；Python 包名/import 名仍为 `svstudio`（内部身份，保持不变）。
 
-> ⚖️ **许可**：免费非商业用途，严禁商用营利，除非获得许可（QQ: 1470240938）。详见 [LICENSE](LICENSE)。
+> ⚖️ **许可**：免费非商业用途，严禁商用营利，除非获得许可（Email: 1470240938@qq.com）。详见 [LICENSE](LICENSE)。
 > 🤖 **AI 开发 · 开发未完成**：本项目由 AI 辅助开发，目前仍在开发中（未完成），版权归 Simon 所有。详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
 ## 能力一览
@@ -295,7 +295,7 @@ SVREFACTOR_PERF_LINES=40000 pytest tests/test_perf.py -s   # 大规模 smoke
 非商业分发；**严禁任何商业使用或营利活动**（出售、订阅、SaaS、对外收费服务、
 企业内部营利性使用等），除非事先获得版权所有者书面许可。
 
-**授权联系方式：QQ 1470240938。** 完整条款见 [LICENSE](LICENSE)。
+**授权联系方式：1470240938@qq.com。** 完整条款见 [LICENSE](LICENSE)。
 
 > **AI 开发声明**：本软件由人工智能（AI）辅助开发完成，且**目前仍处于开发中（开发未完成）**，
 > 功能与接口可能发生变化。Simon 负责需求定义、架构决策、功能验收、测试与发布，

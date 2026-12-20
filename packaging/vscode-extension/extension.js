@@ -4,7 +4,7 @@
 // Author: Simon
 // Version: 0.1.0
 // Developed: 2026-12
-// Contact: QQ 1470240938
+// Contact: 1470240938@qq.com
 // License: Non-commercial use only. Commercial use requires permission.
 // Notice: Developed with the assistance of AI. Development is in progress.
 // ============================================================================
