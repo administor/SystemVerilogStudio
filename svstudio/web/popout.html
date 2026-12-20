@@ -1,0 +1,196 @@
+<!--
+  ============================================================================
+  SystemVerilogStudio
+  Copyright (c) 2026 Simon. All Rights Reserved By Simon.
+  Author: Simon
+  Version: 0.1.0
+  Developed: 2026-12
+  Contact: QQ 1470240938
+  License: Non-commercial use only. Commercial use requires permission.
+  Notice: Developed with the assistance of AI. Development is in progress.
+  ============================================================================
+-->
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>独立窗口 — SystemVerilogStudio</title>
+  <link rel="stylesheet" href="vendor/codicons/codicon.css" />
+  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="dock.css" />
+  <style>
+    html, body { height: 100%; margin: 0; overflow: hidden; }
+    body { display: flex; flex-direction: column; background: var(--bg-editor); color: var(--fg); }
+    #pw-bar {
+      height: 36px; flex: 0 0 auto; display: flex; align-items: center; gap: 8px;
+      padding: 0 10px; background: var(--bg-titlebar); border-bottom: 1px solid #2b2b2b;
+      font-size: 12px; user-select: none;
+    }
+    #pw-bar .pw-title { font-weight: 600; color: #fff; }
+    #pw-bar .pw-sub { color: var(--fg-dim); }
+    #pw-bar .pw-spacer { flex: 1; }
+    #pw-dock {
+      display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px;
+      background: #0e639c; color: #fff; border: 1px solid #1177bb; border-radius: 3px;
+      font-size: 12px; cursor: pointer;
+    }
+    #pw-dock:hover { background: #1177bb; }
+    #pw-body { flex: 1; min-height: 0; overflow: auto; position: relative; }
+    #pw-body .pane-tools { display: none !important; }
+    .pw-waveframe { width: 100%; height: 100%; border: 0; display: block; background: #1e1e1e; }
+    .pw-log { margin: 0; padding: 10px 14px; font-family: var(--mono); font-size: 12px;
+              color: #d4d4d4; white-space: pre-wrap; word-break: break-word; }
+    /* Snapshot panes: strip position:absolute artifacts from the source DOM. */
+    #pw-body .feature-view, #pw-body .sidebar, #pw-body #panel {
+      position: static !important; width: auto !important; height: auto !important;
+      min-height: 100%; display: block !important;
+    }
+    #pw-empty { padding: 24px; color: var(--fg-dim); font-size: 13px; }
+  </style>
+</head>
+<body>
+  <div id="pw-bar">
+    <span class="codicon codicon-open-preview"></span>
+    <span class="pw-title" id="pw-title">独立窗口</span>
+    <span class="pw-sub">SystemVerilogStudio · 窗格已脱离主窗口</span>
+    <span class="pw-spacer"></span>
+    <button id="pw-dock" type="button" title="把这个窗格嵌回主窗口">
+      <span class="codicon codicon-chrome-restore"></span> 嵌回主窗口
+    </button>
+  </div>
+  <div id="pw-body"><div id="pw-empty">正在接收窗格内容…</div></div>
+
+  <script>
+  "use strict";
+  (function () {
+    /* This page is the body of a REAL independent window. In the native
+       pywebview shell there is no window.opener, so the same-origin pane bus
+       (/api/pane/*) is the authoritative transport. postMessage is only a
+       zero-latency extra path for browser-created windows. Contract: §12.4. */
+    var q = new URLSearchParams(location.search);
+    var pane = q.get("pane") || "";
+    var token = q.get("token") || "";
+    var opener = window.opener;
+    var titleEl = document.getElementById("pw-title");
+    var body = document.getElementById("pw-body");
+    var lastSeq = 0, gotData = false, closing = false, booted = false;
+
+    function jsonGet(path, cb) {
+      try {
+        fetch(path, { cache: "no-store" })
+          .then(function (r) { return r.ok ? r.json() : null; })
+          .then(function (j) { if (j) cb(j); })
+          .catch(function () {});
+      } catch (e) {}
+    }
+    function postEvent(type) {
+      var payload = JSON.stringify({ type: type, pane: pane, token: token });
+      try {
+        if (navigator.sendBeacon) {
+          var blob = new Blob([payload], { type: "application/json" });
+          if (navigator.sendBeacon("/api/pane/event", blob)) return;
+        }
+      } catch (e) {}
+      try {
+        fetch("/api/pane/event", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: payload, keepalive: true
+        });
+      } catch (e) {}
+    }
+
+    function render(data) {
+      if (!data) return;
+      titleEl.textContent = data.title || pane;
+      document.title = (data.title || pane) + " — SystemVerilogStudio";
+      var kind = data.kind || "generic";
+      body.innerHTML = "";
+      if (kind === "waveform") {
+        var fr = document.createElement("iframe");
+        fr.className = "pw-waveframe";
+        fr.title = data.title || "波形";
+        fr.src = data.src || "about:blank";
+        body.appendChild(fr);
+      } else if (kind === "log") {
+        var pre = document.createElement("pre");
+        pre.className = "pw-log";
+        pre.textContent = data.text || "（无日志内容）";
+        body.appendChild(pre);
+      } else if (data.html) {
+        var host = document.createElement("div");
+        host.className = "pw-snapshot";
+        host.innerHTML = data.html;
+        body.appendChild(host);
+      } else {
+        body.innerHTML = '<div id="pw-empty">窗格内容不可用。</div>';
+      }
+    }
+
+    function loadSnapshot() {
+      jsonGet("/api/pane/snapshot?pane=" + encodeURIComponent(pane) +
+              "&token=" + encodeURIComponent(token), function (res) {
+        if (res && res.ok && res.data) { render(res.data); gotData = true; }
+      });
+    }
+
+    function closeMe(fromDock) {
+      if (closing) return;
+      closing = true;
+      if (fromDock) {
+        postEvent("svstudio:dock");
+        try {
+          if (opener && !opener.closed) {
+            opener.postMessage({ type: "svstudio:dock", pane: pane }, "*");
+          }
+        } catch (e) {}
+      }
+      try { window.close(); } catch (e) {}
+    }
+
+    document.getElementById("pw-dock").onclick = function () { closeMe(true); };
+
+    window.addEventListener("message", function (e) {
+      var d = e.data;
+      if (!d || typeof d !== "object") return;
+      if (d.type === "svstudio:pane-data" && d.pane === pane) {
+        render(d.data); gotData = true;
+      } else if (d.type === "svstudio:pane-close") {
+        closeMe(false);
+      }
+    });
+
+    window.addEventListener("beforeunload", function () {
+      if (!closing) { closing = true; postEvent("svstudio:closed"); }
+    });
+
+    // 1) Announce readiness on both transports; the main window will re-push
+    //    the snapshot over the bus. 2) Poll until the snapshot arrives (the
+    //    native window may boot before the main window's push completes).
+    postEvent("svstudio:pane-ready");
+    try {
+      if (opener && !opener.closed) {
+        opener.postMessage({ type: "svstudio:pane-ready", pane: pane }, "*");
+      }
+    } catch (e) {}
+    loadSnapshot();
+
+    window.setInterval(function () {
+      if (!gotData) loadSnapshot();
+      jsonGet("/api/pane/events?since=" + lastSeq +
+              "&pane=" + encodeURIComponent(pane) +
+              "&token=" + encodeURIComponent(token), function (res) {
+        if (!res || !res.ok) return;
+        if (!booted) { booted = true; lastSeq = res.seq || 0; return; }
+        lastSeq = Math.max(lastSeq, res.seq || 0);
+        (res.events || []).forEach(function (ev) {
+          if (ev.token && ev.token !== token) return;
+          if (ev.type === "svstudio:snapshot") loadSnapshot();
+          else if (ev.type === "svstudio:close" || ev.type === "svstudio:dock") closeMe(false);
+        });
+      });
+    }, 500);
+  })();
+  </script>
+</body>
+</html>

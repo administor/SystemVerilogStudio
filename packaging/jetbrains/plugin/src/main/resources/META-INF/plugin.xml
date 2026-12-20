@@ -1,0 +1,31 @@
+<!--
+  ============================================================================
+  SystemVerilogStudio
+  Copyright (c) 2026 Simon. All Rights Reserved By Simon.
+  Author: Simon
+  Version: 0.1.0
+  Developed: 2026-12
+  Contact: QQ 1470240938
+  License: Non-commercial use only. Commercial use requires permission.
+  Notice: Developed with the assistance of AI. Development is in progress.
+  ============================================================================
+-->
+<idea-plugin>
+  <id>com.workbuddy.svrefactor</id>
+  <name>SystemVerilog Refactor</name>
+  <vendor url="https://github.com/administor/SystemVerilogStudio">Simon</vendor>
+  <depends>com.redhat.devtools.lsp4ij</depends>
+  <description>Registers the svrefactor LSP server: cross-file/scoped rename, extract, plus a local Studio for complexity metrics (cyclomatic/NLOC/nesting), before/after class graphs, and smart refactoring recommendations (design patterns) for SystemVerilog.</description>
+
+  <extensions defaultExtensionNs="com.redhat.devtools.lsp4ij">
+    <!-- LSP4IJ 通过 lsp4ij.json 或 Settings 配置服务器；此处声明语言关联。 -->
+    <languageServer id="svrefactor"
+                   serverType="svrefactor"
+                   serverName="SystemVerilog Refactor">
+      <command>SystemVerilogStudio-lsp</command>
+      <language id="systemverilog" />
+      <fileExtension>sv</fileExtension>
+      <fileExtension>svh</fileExtension>
+    </languageServer>
+  </extensions>
+</idea-plugin>

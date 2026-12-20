@@ -1,0 +1,308 @@
+<!--
+  ============================================================================
+  SystemVerilogStudio
+  Copyright (c) 2026 Simon. All Rights Reserved By Simon.
+  Author: Simon
+  Version: 0.1.0
+  Developed: 2026-12
+  Contact: QQ 1470240938
+  License: Non-commercial use only. Commercial use requires permission.
+  Notice: Developed with the assistance of AI. Development is in progress.
+  ============================================================================
+-->
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SystemVerilogStudio</title>
+  <link rel="stylesheet" href="vendor/codicons/codicon.css" />
+  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="dock.css" />
+  <script>
+    self.MonacoEnvironment = {
+      getWorkerUrl: function () {
+        return "./vendor/monaco-vs/vs/base/worker/workerMain.js";
+      }
+    };
+  </script>
+  <!-- NOTE: vis-network MUST load BEFORE Monaco's AMD loader. Monaco's
+       loader.js defines a global `define` (AMD); if vis-network's UMD sees it,
+       it registers as an AMD module and never creates the `vis` global that
+       the design-graph view depends on. Loading vis-network first makes its
+       UMD take the global branch (window.vis = {DataSet, Network, ...}). -->
+  <script src="vendor/vis-network.min.js"></script>
+  <script src="vendor/monaco-vs/vs/loader.js"></script>
+</head>
+<body>
+  <!-- Menu bar -->
+  <nav id="menubar">
+    <!-- Scenario-based top menu (keys MUST match MENUS in app.js).
+         界面/帮助 right-aligned via .menu-right so business menus stay left. -->
+    <div class="menu-container" id="menuContainer">
+      <button class="menu-btn" data-menu="project">项目</button>
+      <button class="menu-btn" data-menu="code">编码</button>
+      <button class="menu-btn" data-menu="understand">理解</button>
+      <button class="menu-btn" data-menu="verify">验证</button>
+      <button class="menu-btn" data-menu="debug">调试</button>
+      <button class="menu-btn" data-menu="collaborate">协作</button>
+      <button class="menu-btn menu-right" data-menu="ui">界面</button>
+      <button class="menu-btn" data-menu="help">帮助</button>
+    </div>
+    <!-- VSCode-style Command Center: one click opens the command palette. -->
+    <button id="cmdCenter" class="cmd-center" type="button"
+            title="命令中心 — 搜索文件与命令 (Ctrl+Shift+P)" aria-label="命令中心">
+      <span class="codicon codicon-search"></span>
+      <span class="cmd-center-text">SystemVerilogStudio</span>
+      <span class="cmd-center-hint">Ctrl+Shift+P</span>
+    </button>
+    <span class="menu-title-right">SystemVerilogStudio v0.1</span>
+  </nav>
+  <div id="menuDropdowns" class="menu-dropdowns"></div>
+
+  <!-- Hidden file inputs -->
+  <input type="file" id="hiddenFileInput" accept=".sv,.svh,.v,.vhd" style="display:none">
+  <!-- NOTE: no <input webkitdirectory> for folder picking — browsers/WebView2
+       don't expose an absolute path, so it can't feed the backend a valid root.
+       Project opening uses the native dialog via GET /api/pick_folder instead. -->
+
+  <!-- Workbench -->
+  <div id="workbench">
+    <!-- Activity bar -->
+    <!-- Activity bar reordered by scenario: 项目(explorer) → 理解(metrics/recommend/
+         graph/search) on top, 协作(chat) pinned to the bottom group. -->
+    <div id="activitybar">
+      <div class="activity top">
+        <button class="act" data-view="explorer" title="项目 / 文件结构 (Ctrl+Shift+E)"><span class="codicon codicon-files"></span></button>
+        <button class="act" data-view="metrics" title="模块视图 / 复杂度度量 (Ctrl+Shift+M)"><span class="codicon codicon-pie-chart"></span></button>
+        <button class="act" data-view="recommend" title="智能重构推荐"><span class="codicon codicon-lightbulb"></span></button>
+        <button class="act" data-view="graph" title="设计类图 (Ctrl+Shift+G)"><span class="codicon codicon-graph"></span></button>
+        <button class="act" data-view="search" title="在项目中查找 (Ctrl+Shift+F)"><span class="codicon codicon-search"></span></button>
+        <button class="act" data-view="waveform" title="仿真波形与日志 (类似 Verdi -ssf 打开波形库)"><span class="codicon codicon-pulse"></span></button>
+      </div>
+      <div class="activity bottom">
+        <button class="act" data-view="chat" title="AI 助手 (Ctrl+Shift+C)"><span class="codicon codicon-comment-discussion"></span></button>
+        <!-- Gear is intentionally NOT a .act view button: switchView binds every
+             .act, so a settings entry must keep its own handler (see app-dock.js). -->
+        <button class="act-gear" id="activityGear" type="button" title="管理 / 外观设置"
+                aria-label="管理与外观设置"><span class="codicon codicon-settings-gear"></span></button>
+      </div>
+    </div>
+
+    <!-- Primary sidebar: collapsible VSCode-style view sections -->
+    <aside id="primarySidebar" class="sidebar" data-pane="sidebar"
+           data-pane-title="资源管理器" data-pane-kind="sidebar">
+      <div class="sidebar-header">资源管理器</div>
+      <div class="sidebar-sub" id="explorerRoot">未打开项目</div>
+      <div id="projectName" class="project-name"></div>
+
+      <div class="sb-section" data-section="open-editors">
+        <div class="sb-section-title"><span class="codicon codicon-chevron-down"></span> 打开的编辑器</div>
+        <div class="sb-section-body" id="sbOpenEditors"><div class="kv sb-empty">暂无打开的文件</div></div>
+      </div>
+
+      <div class="sb-section sb-section-grow" data-section="files">
+        <div class="sb-section-title"><span class="codicon codicon-chevron-down"></span> 项目文件</div>
+        <div class="sb-section-body">
+          <div class="search-box">
+            <span class="codicon codicon-search"></span>
+            <input id="searchInput" type="text" placeholder="筛选文件名…" />
+          </div>
+          <div id="explorerTree" class="tree"></div>
+        </div>
+      </div>
+
+      <div class="sb-section" data-section="outline">
+        <div class="sb-section-title"><span class="codicon codicon-chevron-right"></span> 大纲</div>
+        <div class="sb-section-body" hidden><div class="kv sb-empty">打开文件后显示符号大纲</div></div>
+      </div>
+    </aside>
+
+    <!-- resizer: sidebar width -->
+    <div id="sbResizer" class="resizer col" title="拖动调整宽度"></div>
+
+    <!-- Main area -->
+    <main id="main">
+      <div id="mainContent">
+        <!-- Editor view -->
+        <section id="editorArea" data-pane="editor" data-pane-title="编辑器" data-pane-kind="editor">
+          <div id="editorTabs" class="tabs"></div>
+          <div id="breadcrumbs" class="breadcrumbs"></div>
+          <div id="editorHost">
+            <div id="editor"></div>
+            <div id="emptyState" class="welcome-page">
+              <div class="welcome-content">
+                <div class="codicon codicon-rocket welcome-icon"></div>
+                <h1>SystemVerilogStudio</h1>
+                <p class="welcome-subtitle">Verilog / SystemVerilog 全栈开发环境</p>
+                <p class="welcome-hint">使用 <b>项目 → 打开文件夹</b> 或 <b>Ctrl+K O</b> 开始</p>
+                <div id="welcomeRecent" class="welcome-recent">
+                  <h3>最近项目</h3>
+                  <div id="welcomeRecentList"></div>
+                </div>
+                <div class="welcome-shortcuts">
+                  <p><b>快捷键</b> · F2 重命名 · Ctrl+P 快速打开 · Ctrl+S 保存 · Ctrl+Shift+P 命令面板 · F5 仿真</p>
+                </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Feature views (shown in main area when their activity item is active) -->
+        <section id="featureArea" class="hidden">
+          <div class="feature-view" id="view-metrics" data-pane="metrics" data-pane-title="复杂度度量" data-pane-kind="metrics">
+            <div class="view-header"><span class="codicon codicon-pie-chart"></span> 复杂度度量
+              <span class="view-sub" id="metricsSummary"></span></div>
+            <div class="view-body" id="metricsListView"></div>
+          </div>
+          <div class="feature-view hidden" id="view-recommend" data-pane="recommend" data-pane-title="智能重构" data-pane-kind="recommend">
+            <div class="view-header"><span class="codicon codicon-lightbulb"></span> 智能重构推荐
+              <span class="view-sub" id="recViewCount"></span></div>
+            <div class="view-body" id="recommendViewList"></div>
+          </div>
+          <div class="feature-view hidden" id="view-graph" data-pane="graph" data-pane-title="设计类图" data-pane-kind="graph">
+            <div class="view-header"><span class="codicon codicon-graph"></span> 设计类图
+              <span class="header-actions">
+                <button id="graphLayered" class="codicon-btn active" title="分层布局：开/关（按 level 竖向分层）"><span class="codicon codicon-symbol-namespace"></span> 分层</button>
+                <button id="graphFold" class="codicon-btn" title="按文件折叠：将同一文件的模块/包/类收拢为一个节点"><span class="codicon codicon-fold"></span> 折叠</button>
+                <button id="graphSnapBefore" class="codicon-btn" title="快照(重构前)"><span class="codicon codicon-device-camera"></span> 快照(前)</button>
+                <button id="graphCompare" class="codicon-btn" title="对比(重构后)"><span class="codicon codicon-diff"></span> 对比(后)</button>
+              </span>
+            </div>
+            <div class="view-sub" id="graphDiffInfo"></div>
+            <div class="view-body"><div id="graphViewCanvas" class="graph-canvas"></div></div>
+          </div>
+          <div class="feature-view hidden" id="view-search" data-pane="search" data-pane-title="项目查找" data-pane-kind="search">
+            <div class="view-header"><span class="codicon codicon-search"></span> 在项目中查找
+              <span class="header-actions">
+                <input id="searchQuery" class="search-input" type="text" placeholder="输入查找内容…" />
+                <input id="searchExt" class="search-ext" type="text" placeholder="*.sv,*.svh" />
+                <button id="searchBtn" class="codicon-btn" title="查找"><span class="codicon codicon-search"></span> 查找</button>
+                <button id="replaceBtn" class="codicon-btn" title="将全部匹配项替换"><span class="codicon codicon-replace-all"></span> 替换全部</button>
+              </span>
+            </div>
+            <div class="view-replace">
+              <span class="codicon codicon-arrow-right"></span>
+              <input id="replaceInput" class="search-input" type="text" placeholder="替换为…" />
+              <label class="case-toggle"><input id="replaceCase" type="checkbox" /> 区分大小写</label>
+              <span id="replaceHint" class="replace-hint"></span>
+            </div>
+            <div class="view-sub" id="searchInfo"></div>
+            <div class="view-body"><div id="searchResults" class="search-results"></div></div>
+          </div>
+          <div class="feature-view hidden" id="view-waveform">
+            <div class="view-header"><span class="codicon codicon-pulse"></span> 仿真波形与日志
+              <span class="header-actions">
+                <select id="waveformSelect" class="search-ext" title="选择要打开的波形库 (.vcd)"></select>
+                <button id="waveformOpen" class="codicon-btn" title="打开选中波形 (类似 Verdi -ssf)"><span class="codicon codicon-open-preview"></span> 打开波形</button>
+                <label class="case-toggle"><input id="waveformAuto" type="checkbox" checked /> 自动加载最近波形</label>
+              </span>
+            </div>
+            <div class="view-sub" id="waveformInfo">未选择波形</div>
+            <div class="view-body waveform-layout">
+              <div class="waveform-pane" data-pane="waveform" data-pane-title="仿真波形" data-pane-kind="waveform">
+                <iframe id="waveformFrame" class="waveform-frame" title="波形"></iframe>
+              </div>
+              <div class="log-pane" data-pane="log" data-pane-title="仿真 Log" data-pane-kind="log">
+                <div class="log-header">
+                  <span class="codicon codicon-output"></span> 仿真 Log
+                  <select id="logSelect" class="search-ext" title="选择仿真日志 (.log)"></select>
+                </div>
+                <pre id="logContent" class="log-content">尚未加载日志</pre>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <!-- resizer: bottom panel height -->
+      <div id="panelResizer" class="resizer row" title="拖动调整高度"></div>
+
+      <!-- Bottom panel: problems (quick jump) -->
+      <div id="panel" data-pane="panel" data-pane-title="底部面板" data-pane-kind="panel">
+        <div class="panel-tabs">
+          <button class="ptab active" data-ptab="problems"><span class="codicon codicon-warning"></span> 问题 <span class="cnt" id="problemsCount"></span></button>
+          <button class="ptab" data-ptab="history"><span class="codicon codicon-history"></span> 历史</button>
+          <button class="ptab" data-ptab="debug"><span class="codicon codicon-debug"></span> Debug</button>
+          <button class="ptab" data-ptab="lint"><span class="codicon codicon-check"></span> Lint <span class="cnt" id="lintCount"></span></button>
+          <button class="ptab" data-ptab="git"><span class="codicon codicon-git-branch"></span> Git</button>
+          <button class="ptab" data-ptab="ai"><span class="codicon codicon-comment-discussion"></span> AI</button>
+          <button class="ptab-close" id="panelClose" title="关闭面板"><span class="codicon codicon-chrome-close"></span></button>
+        </div>
+        <div class="panel-body">
+          <div class="pcontent active" data-ptab="problems">
+            <div id="problemsList" class="list"></div>
+            <div class="list-section-title">诊断 (实时)</div>
+            <div id="diagList" class="list"><div class="kv">打开或保存文件后，语法/类型诊断将显示在此（并标注在编辑器内）</div></div>
+          </div>
+          <div class="pcontent" data-ptab="history"><div id="panelHistList" class="list"></div></div>
+          <div class="pcontent" data-ptab="debug"><div id="debugConsole" class="list"><div class="kv">调试控制台 — 运行仿真后在此查看信号和波形输出</div></div></div>
+          <div class="pcontent" data-ptab="lint"><div id="lintList" class="list"><div class="kv">运行 Lint（Run 菜单 → 静态检查）后在此查看静态检查结果</div></div></div>
+          <div class="pcontent" data-ptab="git">
+            <div id="gitStatusLine" style="padding:6px 8px;color:#bbb;border-bottom:1px solid #333;font-size:12px">Git 仓库状态加载中…</div>
+            <div id="gitPanel" style="display:flex;height:calc(100% - 29px);min-height:0">
+              <div id="gitFileList" style="width:38%;overflow:auto;border-right:1px solid #333;padding:6px"></div>
+              <pre id="gitDiff" style="flex:1;overflow:auto;margin:0;padding:8px;font-family:monospace;font-size:12px;white-space:pre;color:#d4d4d4;background:#1e1e1e"></pre>
+            </div>
+          </div>
+          <div class="pcontent" data-ptab="ai">
+            <div id="aiChat" class="list" style="padding:8px">
+              <div class="kv">AI 助手面板由扩展贡献（ExtensionContext 接入，非硬编码）。点击菜单 AI → 打开 AI 聊天 加载。</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- Status bar -->
+  <div id="statusbar">
+    <div class="sb-left">
+      <span id="sbBranch" class="codicon codicon-source-control"> 主分支</span>
+      <span id="sbFile"><span class="codicon codicon-file"></span> 无文件</span>
+      <span id="sbStatus" class="sb-status"></span>
+    </div>
+    <div class="sb-right">
+      <span id="sbLang">SystemVerilog</span>
+      <span id="sbPos">行 1, 列 1</span>
+      <span id="sbCc" title="当前作用域圈复杂度">CC —</span>
+      <span id="sbProblems" title="问题数"><span class="codicon codicon-warning"></span> 0</span>
+    </div>
+  </div>
+
+  <!-- Modals -->
+  <div id="palette" class="modal hidden">
+    <div class="palette-box">
+      <div class="palette-input-row">
+        <span class="codicon codicon-search"></span>
+        <input id="paletteInput" type="text" placeholder="键入文件名或命令… (Ctrl+P 文件 / Ctrl+Shift+P 命令)" />
+      </div>
+      <div id="paletteList" class="palette-list"></div>
+    </div>
+  </div>
+
+  <div id="ctxmenu" class="ctxmenu hidden"></div>
+
+  <!-- Refactor Preview: cross-file rename diff + confirm-before-apply -->
+  <div id="refactorPreview" class="modal hidden">
+    <div class="refactor-preview-box">
+      <div class="rp-header">
+        <span class="codicon codicon-diff"></span> 重构预览 · 跨文件重命名
+        <span id="rpSummary" class="rp-summary"></span>
+        <button id="refactorPreviewClose" class="modal-x" title="关闭"><span class="codicon codicon-chrome-close"></span></button>
+      </div>
+      <div id="refactorPreviewList" class="rp-list"></div>
+      <div class="rp-footer">
+        <span class="rp-note">确认后批量落盘，并写入撤销历史</span>
+        <button id="refactorPreviewCancel" class="codicon-btn">取消</button>
+        <button id="refactorPreviewApply" class="codicon-btn primary">应用 (A)</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+  <!-- Pane docking: tear any [data-pane] out into its own window and dock it
+       back. Independent module — app.js keeps no knowledge of docking. -->
+  <script src="app-dock.js"></script>
+</body>
+</html>

@@ -1,0 +1,6 @@
+{
+  "enable": true,
+  "validateOnType": true,
+  "validateOnSave": true,
+  "autoFixOnSave": false
+}

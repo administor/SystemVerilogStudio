@@ -1,0 +1,3 @@
+# SVStudio self-test regression list
+# format: <top_module>  <testbench.sv>      (# inline comments allowed)
+free_run_countr    free_run_countr_tb.sv

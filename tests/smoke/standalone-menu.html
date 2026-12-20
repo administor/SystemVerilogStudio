@@ -1,0 +1,147 @@
+<!--
+  ============================================================================
+  SystemVerilogStudio
+  Copyright (c) 2026 Simon. All Rights Reserved By Simon.
+  Author: Simon
+  Version: 0.1.0
+  Developed: 2026-12
+  Contact: QQ 1470240938
+  License: Non-commercial use only. Commercial use requires permission.
+  Notice: Developed with the assistance of AI. Development is in progress.
+  ============================================================================
+-->
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head><meta charset="UTF-8"><title>Standalone Menu Test</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html,body { height: 100%; background: #1e1e1e; color: #ccc; font-family: sans-serif; font-size: 13px; overflow: hidden; }
+#menubar { display: flex; align-items: center; height: 30px; background: #3c3c3c; border-bottom: 1px solid #2b2b2b; user-select: none; position: relative; z-index: 100; }
+.menu-container { display: flex; flex: 1; }
+.menu-btn { height: 30px; padding: 0 12px; background: none; border: none; color: #ccc; font-size: 13px; cursor: pointer; font-family: inherit; white-space: nowrap; }
+.menu-btn:hover { background: #094771; }
+.menu-btn.active { background: #094771; border-bottom: 2px solid #007fd4; color: #fff; }
+.menu-title-right { padding: 0 12px; color: #888; font-size: 12px; white-space: nowrap; }
+.menu-dropdowns { position: relative; z-index: 101; }
+.menu-dropdown { position: absolute; top: 0; left: 0; background: #252526; border: 1px solid #3c3c3c; box-shadow: 0 4px 12px rgba(0,0,0,0.4); min-width: 260px; padding: 4px 0; z-index: 150; }
+.menu-item { display: flex; align-items: center; padding: 4px 24px 4px 16px; color: #ccc; font-size: 13px; cursor: pointer; position: relative; }
+.menu-item:hover { background: #094771; color: #fff; }
+.menu-item .shortcut { color: #888; margin-left: auto; font-size: 11px; padding-left: 24px; }
+.menu-separator { height: 1px; background: #3c3c3c; margin: 4px 8px; }
+</style>
+</head>
+<body>
+<nav id="menubar">
+  <div class="menu-container" id="menuContainer">
+    <button class="menu-btn" data-menu="file">File</button>
+    <button class="menu-btn" data-menu="edit">Edit</button>
+    <button class="menu-btn" data-menu="help">Help</button>
+  </div>
+  <span class="menu-title-right">SystemVerilogStudio</span>
+</nav>
+<div id="menuDropdowns" class="menu-dropdowns"></div>
+
+<div id="status" style="padding:20px;color:#888;font-family:monospace"></div>
+
+<script>
+"use strict";
+var $ = function(s) { return document.querySelector(s); };
+var $$ = function(s) { return Array.from(document.querySelectorAll(s)); };
+
+var MENUS = {
+  file: [
+    { label: '打开文件', shortcut: 'Ctrl+O', action: function() { alert('打开文件'); } },
+    { label: '打开文件夹', shortcut: 'Ctrl+K O', action: function() { alert('打开文件夹'); } },
+    { sep: true },
+    { label: '保存', shortcut: 'Ctrl+S', action: function() { alert('保存'); } },
+  ],
+  edit: [
+    { label: '撤销', shortcut: 'Ctrl+Z', action: function() { alert('撤销'); } },
+    { label: '重做', shortcut: 'Ctrl+Shift+Z', action: function() { alert('重做'); } },
+  ],
+  help: [
+    { label: '关于', action: function() { alert('SystemVerilogStudio v0.1'); } },
+  ],
+};
+
+var _activeMenu = null;
+
+function renderMenuBar() {
+  var container = $('#menuDropdowns');
+  if (!container) { document.getElementById('status').textContent = 'ERROR: #menuDropdowns not found'; return; }
+  container.innerHTML = '';
+  var menuKeys = Object.keys(MENUS);
+  document.getElementById('status').textContent = 'Rendering ' + menuKeys.length + ' menus: ' + menuKeys.join(', ');
+  menuKeys.forEach(function(key) {
+    var items = MENUS[key];
+    var div = document.createElement('div');
+    div.className = 'menu-dropdown';
+    if (!items || !items.length) { return; }
+    div.style.display = 'none';
+    div.id = 'menu-' + key;
+    renderMenuItems(items, div);
+    container.appendChild(div);
+  });
+  var btns = $$('#menubar .menu-btn');
+  btns.forEach(function(btn) {
+    btn.onclick = function(e) {
+      e.stopPropagation();
+      toggleMenu(btn.dataset.menu);
+    };
+  });
+  document.getElementById('status').textContent += ' | Created ' + container.children.length + ' dropdowns';
+}
+
+function renderMenuItems(items, parent) {
+  items.forEach(function(item) {
+    if (item.sep) {
+      var sep = document.createElement('div'); sep.className = 'menu-separator'; parent.appendChild(sep);
+      return;
+    }
+    var el = document.createElement('div'); el.className = 'menu-item';
+    var label = document.createElement('span'); label.textContent = item.label; el.appendChild(label);
+    if (item.shortcut) {
+      var sc = document.createElement('span'); sc.className = 'shortcut'; sc.textContent = item.shortcut; el.appendChild(sc);
+    }
+    el.onclick = function(e) {
+      e.stopPropagation();
+      closeAllMenus();
+      if (typeof item.action === 'function') item.action();
+    };
+    parent.appendChild(el);
+  });
+}
+
+function toggleMenu(name) {
+  closeAllMenus();
+  var dd = $('#menu-' + name);
+  if (!dd) { document.getElementById('status').textContent = 'ERROR: #menu-' + name + ' NOT FOUND!'; return; }
+  dd.style.display = '';
+  _activeMenu = name;
+  var btn = $('[data-menu="' + name + '"]');
+  if (btn) btn.classList.add('active');
+  if (btn) {
+    var r = btn.getBoundingClientRect();
+    dd.style.top = '30px';
+    dd.style.left = r.left + 'px';
+  }
+  document.getElementById('status').textContent = 'Opened: ' + name + ' | #menu-' + name + ' display: ' + dd.style.display;
+}
+
+function closeAllMenus() {
+  $$('.menu-dropdown').forEach(function(d) { d.style.display = 'none'; });
+  $$('.menu-btn').forEach(function(b) { b.classList.remove('active'); });
+  _activeMenu = null;
+}
+
+document.addEventListener('DOMContentLoaded', function() {
+  renderMenuBar();
+  document.addEventListener('click', function(e) {
+    if (!e.target.closest('#menubar') && !e.target.closest('.menu-dropdown')) {
+      closeAllMenus();
+    }
+  });
+});
+</script>
+</body>
+</html>

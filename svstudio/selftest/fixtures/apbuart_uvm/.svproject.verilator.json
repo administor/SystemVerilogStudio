@@ -1,0 +1,42 @@
+{
+  "version": "0.1.0",
+  "name": "apbuart_uvm",
+  "simulator": "verilator",
+  "sim_params": {
+    "uvm_home": "uvm_compat",
+    "uvm_test": "apbuart_config_test",
+    "top": "testbench_top",
+    "incdirs": ["design", "uvm_tb"],
+    "mdir": "apb_uart_obj_dir",
+    "prefix": "Vtestbench_top",
+    "timeout": 7200,
+    "make_flags": "OPT_FAST=-O0 OPT_SLOW=-O0 OPT_GLOBAL=-O0",
+    "timing": true,
+    "trace": false,
+    "coverage": false,
+    "verilator_extra_args": [
+      "-sv",
+      "--assert",
+      "--x-assign", "unique",
+      "--timescale", "1ns/100ps",
+      "--output-split", "500000"
+    ],
+    "waivers": [
+      "lint", "style",
+      "WIDTHTRUNC", "WIDTHEXPAND", "SYMRSVDWORD", "CASTCONST", "REALCVT",
+      "CONSTRAINTIGN", "CASEINCOMPLETE", "CASEX", "IMPLICIT", "UNSIGNED",
+      "TIMESCALEMOD", "MISINDENT", "SIDEEFFECT"
+    ]
+  },
+  "filelist": [
+    "design/apb_uart_top.sv",
+    "uvm_tb/testbench.sv"
+  ],
+  "regress": {
+    "list": "regress.list",
+    "timeout": 900,
+    "jobs": 1,
+    "gate": "pass",
+    "mode": "batch"
+  }
+}

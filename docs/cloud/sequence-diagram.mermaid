@@ -1,0 +1,32 @@
+sequenceDiagram
+    autonumber
+    actor U as Cloud Studio（浏览器）
+    participant FE as web/app.js（API_BASE 指向网关）
+    participant GW as ApiGateway（FastAPI）
+    participant Auth as AuthProvider（占位）
+    participant OS as ObjectStore
+    participant RPC as RpcClient（LocalCoreClient）
+    participant Core as RefactoringCore
+    participant META as MetadataDB
+    participant BUS as EventBus
+
+    U->>FE: F2 重命名 (file, line, col, newName)
+    FE->>GW: POST /api/projects/{pid}/rename
+    GW->>Auth: resolve(Bearer token)
+    Auth-->>GW: Claim{user, scopes}
+    GW->>OS: list_objects + get_text(bucket, projects/{pid}/files/*)
+    OS-->>GW: project: Dict[str,str]（内存）
+    GW->>RPC: rename(project, file, row, col, new_name)
+    RPC->>Core: SVEngine.rename(...)  # 纯计算
+    Core-->>RPC: RenameResult{changed_files}
+    RPC-->>GW: RenameResult
+    GW->>OS: put_text(bucket, projects/{pid}/files/{f}, new_text)  # 每个变更文件
+    GW->>META: save_edit_session(pid, user, edits)
+    GW->>BUS: publish("refactor.applied", event)  # 审计占位（P0 仅记录）
+    BUS-->>GW: ack
+    GW-->>FE: {code:0, data:{changed:[...], edits:[...]}}
+    FE->>GW: GET /api/projects/{pid}/file?path=f  # 逐个刷新
+    GW->>OS: get_text(...)
+    OS-->>GW: new_text
+    GW-->>FE: {path, content}
+    FE-->>U: 编辑器更新

@@ -1,0 +1,20 @@
+# svstudio — pinned dependency manifest (runtime + build)
+# (Python import package remains `svstudio`; the distribution is `svstudio`.)
+#
+# Runtime (required for the engine, CLI, LSP server and web backend):
+tree-sitter>=0.22,<0.23
+tree-sitter-systemverilog>=0.2
+pygls==1.3.1
+
+# Optional runtimes (choose one parser backend; "auto" tries slang then treesitter):
+# pyslang            # high-precision semantic backend (if a wheel is available)
+
+# GUI / Studio (native-window mode of `svstudio gui`):
+# pywebview>=5.0     # uncomment, or install via the `gui` extra: pip install svstudio[gui]
+
+# Build-time (only needed to package the standalone .exe / native binary):
+# PyInstaller>=6.0
+# pywebview>=5.0
+
+# Tests:
+# pytest>=7.0

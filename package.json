@@ -1,0 +1,13 @@
+{
+  "name": "svstudio-ui-smoke",
+  "version": "0.1.0",
+  "private": true,
+  "description": "JSDOM-based UI smoke tests under tests/smoke/. NOT required by the frozen exe, pytest suite, or CDP UI acceptance (scripts/ui_acceptance.py). Install with `npm install` only if you want to run the legacy JSDOM smoke scripts.",
+  "scripts": {
+    "test:menu": "node tests/smoke/test-menu.mjs",
+    "test:frontend": "node tests/smoke/smoke_frontend.js"
+  },
+  "devDependencies": {
+    "jsdom": "^29.1.1"
+  }
+}

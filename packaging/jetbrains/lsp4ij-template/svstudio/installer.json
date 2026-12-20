@@ -1,0 +1,34 @@
+{
+  "id": "svstudio",
+  "name": "SystemVerilog Refactor",
+  "executeOnStartServer": false,
+  "properties": {
+    "workingDir": "$USER_HOME$"
+  },
+  "check": {
+    "exec": {
+      "name": "Checking SystemVerilogStudio backend (SystemVerilogStudio-lsp)",
+      "command": "SystemVerilogStudio-lsp --help",
+      "timeout": 5000
+    }
+  },
+  "run": {
+    "exec": {
+      "name": "Install svstudio backend via pip",
+      "command": {
+        "windows": "py -m pip install svstudio",
+        "default": "python3 -m pip install svstudio"
+      },
+      "onSuccess": {
+        "configureServer": {
+          "name": "Point server command to SystemVerilogStudio-lsp",
+          "command": {
+            "windows": "SystemVerilogStudio-lsp",
+            "default": "SystemVerilogStudio-lsp"
+          },
+          "update": true
+        }
+      }
+    }
+  }
+}

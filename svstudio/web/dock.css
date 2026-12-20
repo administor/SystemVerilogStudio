@@ -1,0 +1,114 @@
+/*
+ * ==========================================================================
+ * SystemVerilogStudio
+ * Copyright (c) 2026 Simon. All Rights Reserved By Simon.
+ * Author: Simon
+ * Version: 0.1.0
+ * Developed: 2026-12
+ * Contact: QQ 1470240938
+ * License: Non-commercial use only. Commercial use requires permission.
+ * Notice: Developed with the assistance of AI. Development is in progress.
+ * ==========================================================================
+ */
+/* ==========================================================================
+ * dock.css — VSCode-style workbench polish + detachable panes (2026-11-15)
+ *
+ * Independent stylesheet: loaded by index.html AND popout.html with one line
+ * each. Nothing here overrides an existing selector's layout contract, so the
+ * 43-item CDP acceptance baseline (side/main/panel box model) stays intact.
+ * ======================================================================== */
+
+/* ----- Command Center (centered in the menu bar) ----- */
+#menubar { position: relative; }
+.cmd-center {
+  position: absolute; left: 50%; top: 3px; transform: translateX(-50%);
+  width: min(38vw, 460px); height: 23px; display: flex; align-items: center; gap: 8px;
+  padding: 0 10px; background: #f3f3f31a; border: 1px solid #ffffff2e;
+  border-radius: 5px; color: #cccccc; font-size: 12px; line-height: 1;
+  cursor: pointer; user-select: none; z-index: 1;
+}
+.cmd-center:hover { background: #ffffff26; border-color: #007fd4; }
+.cmd-center .codicon { font-size: 13px; color: var(--fg-dim); }
+.cmd-center-text { flex: 1; text-align: center; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.cmd-center-hint { color: #9d9d9d; font-size: 10px; font-family: var(--mono); }
+@media (max-width: 900px) { .cmd-center { display: none; } }
+
+/* ----- Activity bar: settings entry ----- */
+.act-gear {
+  width: 48px; height: 48px; background: transparent; border: none; color: #858585;
+  display: flex; align-items: center; justify-content: center; cursor: pointer;
+}
+.act-gear:hover { color: #fff; }
+
+/* ----- Sidebar: VSCode collapsible view sections -----
+   No header icon buttons: the section title itself is the only control. */
+.sb-section { display: flex; flex-direction: column; min-height: 0; flex: 0 0 auto;
+  border-top: 1px solid var(--border); }
+.sb-section-grow { flex: 1 1 auto; }
+.sb-section-title {
+  height: 22px; flex: 0 0 auto; display: flex; align-items: center; gap: 4px;
+  padding: 0 8px; font-size: 11px; font-weight: 600; letter-spacing: .3px;
+  text-transform: uppercase; color: #bbbbbb; cursor: pointer; user-select: none;
+  background: var(--bg-sidebar);
+}
+.sb-section-title:hover { background: #2a2d2e; }
+.sb-section-title .codicon { font-size: 12px; }
+.sb-section-body { min-height: 0; overflow: auto; display: flex; flex-direction: column; }
+.sb-section-grow .sb-section-body { flex: 1; }
+.sb-section-body[hidden] { display: none; }
+.sb-empty { color: var(--fg-dim); font-size: 11px; }
+.sb-open-file { display: flex; align-items: center; gap: 6px; padding: 3px 12px;
+  font-size: 12px; color: var(--fg); overflow: hidden; white-space: nowrap; }
+.sb-open-file:hover { background: var(--list-hover); }
+.sb-open-file .codicon { color: #519aba; font-size: 14px; }
+/* Keep the file filter input and tree inside the scrollable section. */
+.sb-section-body .search-box { flex: 0 0 auto; }
+.sb-section-body .tree { flex: 1; min-height: 0; overflow: auto; }
+
+/* ----- Pane toolbar (injected by app-dock.js into every [data-pane]) ----- */
+.pane-tools {
+  position: absolute; top: 2px; right: 4px; z-index: 40;
+  display: flex; align-items: center; gap: 1px; padding: 1px 2px;
+  background: #252526ee; border: 1px solid #3c3c3c; border-radius: 4px;
+  opacity: 0; transition: opacity .12s ease; pointer-events: none;
+}
+[data-pane]:hover > .pane-tools, .pane-tools:hover { opacity: 1; pointer-events: auto; }
+[data-pane].pane-detached > .pane-tools { opacity: 1; pointer-events: auto; }
+.pane-btn, .pane-grip {
+  width: 20px; height: 20px; display: inline-flex; align-items: center; justify-content: center;
+  background: transparent; border: none; border-radius: 3px; color: #bbbbbb; cursor: pointer;
+}
+.pane-btn:hover { background: #094771; color: #fff; }
+.pane-grip { cursor: grab; }
+.pane-grip:active { cursor: grabbing; }
+.pane-btn .codicon, .pane-grip .codicon { font-size: 14px; }
+/* Avoid overlapping view-header action buttons / panel tabs / log header. */
+.view-header .header-actions { padding-right: 74px; }
+.panel-tabs { padding-right: 74px; }
+.log-header { padding-right: 74px; }
+.log-header .search-ext { margin-right: 0; }
+
+/* ----- Placeholder left behind when a pane is detached ----- */
+.pane-placeholder {
+  display: flex; align-items: center; justify-content: center; gap: 6px;
+  flex-direction: column; flex: 1; min-height: 90px; padding: 18px;
+  background: repeating-linear-gradient(45deg, #1e1e1e, #1e1e1e 10px, #212121 10px, #212121 20px);
+  border: 1px dashed #3c3c3c; color: var(--fg-dim); font-size: 12px; text-align: center;
+}
+.pane-placeholder .codicon { font-size: 22px; color: #4daafc; }
+.pane-placeholder b { color: #fff; font-weight: 500; }
+.pane-placeholder-dock {
+  margin-top: 6px; padding: 4px 12px; background: #0e639c; color: #fff;
+  border: 1px solid #1177bb; border-radius: 3px; font-size: 12px; cursor: pointer;
+}
+.pane-placeholder-dock:hover { background: #1177bb; }
+.pane-offsite { display: none !important; }
+
+/* Detached panes live in real OS windows: there is NO in-page overlay style.
+   Only the drag-out ghost/cursor feedback remains. */
+body.dock-dragging { cursor: grabbing; user-select: none; }
+.pane-drag-ghost {
+  position: fixed; z-index: 99999; pointer-events: none; padding: 6px 12px;
+  background: #0e639c; color: #fff; border: 1px solid #1177bb; border-radius: 4px;
+  font-size: 12px; box-shadow: 0 6px 20px #0008;
+}

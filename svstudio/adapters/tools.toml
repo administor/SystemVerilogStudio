@@ -1,0 +1,89 @@
+# ============================================================================
+# SystemVerilogStudio
+# Copyright (c) 2026 Simon. All Rights Reserved By Simon.
+# Author: Simon
+# Version: 0.1.0
+# Developed: 2026-12
+# Contact: QQ 1470240938
+# License: Non-commercial use only. Commercial use requires permission.
+# Notice: Developed with the assistance of AI. Development is in progress.
+# ============================================================================
+# Tool adapter configuration (ROADMAP §6). The IDE reads this to pick the
+# active adapter per tool kind. Users may point `path` at their own binary.
+# Adding a tool = add an adapter module + a [section] here. No IDE code changes.
+
+[editor]
+active = "normal"          # normal | vim
+
+# ---------------------------------------------------------------------------
+# Verification library (UVM). Simulator-INDEPENDENT single source of truth.
+# Every UVM-capable simulator adapter (iverilog/verilator/questa/make) reads
+# this as `uvm_home` so `import uvm_pkg::*` resolves. Override per-simulator
+# via that section's own `uvm_home` key if needed. The UVM_HOME env var is the
+# lowest-priority fallback. This is what lets real UVM projects (e.g. UART-UVM)
+# run: point `home` at an Accellera/UVM-world distribution, then select a
+# UVM-capable simulator below.
+# ---------------------------------------------------------------------------
+# Open-source UVM library (Accellera uvm-1.x, Apache-2.0). Injected as
+# `uvm_home` into every UVM-capable simulator adapter (verilator / questa /
+# make) by StudioApp._adapter_cfg, so a single path is the source of truth for
+# all of them. Point this at your UVM distribution.
+#
+# SVStudio ships clean Accellera upstreams you can point at directly:
+#   svstudio/selftest/fixtures/uvm-1.1d/src   (tag UVM_1_1_d_RELEASE)
+#   svstudio/selftest/fixtures/uvm-1.2/src    (tag UVM_1_2_RELEASE)
+# For Verilator use the patched copy instead (clean upstream does not
+# elaborate on Verilator -- see uvm_compat/PATCHES.md):
+#   svstudio/selftest/fixtures/uart_uvm/uvm_compat
+# A per-project descriptor's `sim_params.uvm_home` overrides this.
+[uvm]
+home = "C:/intelFPGA/20.1/modelsim_ase/verilog_src/uvm-1.2"
+
+[simulator]
+active = "iverilog"        # iverilog | verilator | questa | make
+iverilog.path = "iverilog"
+iverilog.vvp = "vvp"
+# ivl_uvm: the UVM-bridge adapter. It runs the source-to-source transpiler
+# (svstudio/tools/uvm_bridge) on UVM-subset input, then compiles/simulates the
+# lowered SV with the stock iverilog binary. This is the in-sandbox route to a
+# real (constrained-random) UVM-style environment running on iverilog -- no
+# iverilog fork required. Set active="ivl_uvm" to use it.
+ivl_uvm.path = "iverilog"
+ivl_uvm.vvp = "vvp"
+ivl_uvm.seed = 99
+# iverilog does NOT bundle UVM. The [uvm].home above is the recommended place
+# to set the library; this per-simulator override wins if both are present.
+# iverilog.uvm_home = "C:/path/to/uvm/distrib"
+verilator.path = "verilator"
+# VERILATOR_ROOT is auto-detected: SVStudio ships its own Verilator in
+# svstudio/tools/<plat>/ (both the frozen exe and a source checkout), and the
+# adapter points VERILATOR_ROOT at that bundled tree automatically. Only set
+# this to override with a *non-bundled* install (e.g. your own Cygwin-built
+# Verilator). The previously hardcoded dev-host path is removed so the bundled
+# binary is the single source of truth.
+# verilator.verilator_root = "C:/cygwin64/home/AI/verilator"
+# verilator.uvm_home = "C:/path/to/uvm/distrib"
+# Questa/ModelSim: the canonical UVM-capable simulator. Needs a licensed
+# binary on PATH. Set active="questa" to compile/simulate UVM projects
+# directly through the IDE (vlog/vsim flow with +UVM_TESTNAME=...).
+# questa.vlog = "vlog"
+# questa.vsim = "vsim"
+# questa.uvm_home = "C:/path/to/uvm/distrib"
+# Make-runner: runs the project's OWN Makefile (open-source verification IP
+# almost always ships one). Set active="make" and open the project folder, then
+# "Run" executes `make <sim_target>` with UVM_HOME exported. For UART-UVM the
+# Makefile lives in sim/, so point cwd there.
+# make.make_cmd = "make"
+# make.compile_target = "sv_cmp"
+# make.sim_target = "run_test"
+# make.cwd = "sim"
+# make.uvm_home = "C:/path/to/uvm/distrib"
+
+[waveform]
+active = "gtkwave"         # gtkwave | surfer
+
+[linter]
+active = "verible"         # verible | verilator | iverilog
+
+[formatter]
+active = "verible"         # verible

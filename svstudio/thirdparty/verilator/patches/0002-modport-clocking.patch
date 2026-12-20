@@ -1,0 +1,87 @@
+From: SVStudio <svstudio@localhost>
+Subject: [PATCH 0002] Support 'modport (clocking <id>)' (IEEE 1800-2017 25.7)
+
+An interface modport may export a clocking block:
+
+    modport master (clocking cb, input rst_n);
+
+Upstream rejects this at parse time with
+"Unsupported: Modport clocking", which stops elaboration of any testbench
+whose interface follows the standard clocking-block idiom -- the usual shape
+of a UVM driver/monitor interface.
+
+Verilator already resolves clocking blocks at the interface level, and the
+clocking declaration itself is fully supported; only the modport's *reference*
+to it was missing. The new AstModportClockerRef records that the clocking block
+is visible through the modport. It is informational: no later pass needs to act
+on it, so no additional link stage is required.
+
+Applies to: upstream verilator/verilator tag v5.030 (pristine).
+Apply with: git apply patches/0002-modport-clocking.patch
+---
+ src/V3AstNodeOther.h |   18 ++++++++++++++++++
+ src/V3AstNodes.cpp   |    7 +++++++
+ src/verilog.y        |    2 +-
+ 3 files changed, 26 insertions(+), 1 deletion(-)
+diff --git a/src/V3AstNodeOther.h b/src/V3AstNodeOther.h
+index 8387f70c9..56da5961f 100644
+--- a/src/V3AstNodeOther.h
++++ b/src/V3AstNodeOther.h
+@@ -1228,6 +1228,24 @@ public:
+     bool maybePointedTo() const override VL_MT_SAFE { return true; }
+     ASTGEN_MEMBERS_AstModport;
+ };
++class AstModportClockerRef final : public AstNode {
++    // A clocking block referenced under a modport (IEEE 1800-2017 §25.7):
++    //   modport NAME(clocking <clocking_identifier>, ...);
++    // Records that <clocking_identifier> is visible through this modport.
++    // Verilator resolves clocking blocks at the interface level (the clocking
++    // declaration itself is fully supported), so this node is informational —
++    // no separate link pass is required for simulation to elaborate.
++    // PARENT: AstModport
++    string m_name;  // Name of the clocking block referenced
++public:
++    AstModportClockerRef(FileLine* fl, const string& name)
++        : ASTGEN_SUPER_ModportClockerRef(fl)
++        , m_name{name} {}
++    ASTGEN_MEMBERS_AstModportClockerRef;
++    void dump(std::ostream& str) const override;
++    void dumpJson(std::ostream& str) const override;
++    string name() const override VL_MT_STABLE { return m_name; }
++};
+ class AstModportFTaskRef final : public AstNode {
+     // An import/export referenced under a modport
+     // The storage for the function itself is inside the
+diff --git a/src/V3AstNodes.cpp b/src/V3AstNodes.cpp
+index 326a3d77d..e569760ae 100644
+--- a/src/V3AstNodes.cpp
++++ b/src/V3AstNodes.cpp
+@@ -1935,6 +1935,13 @@ void AstModportVarRef::dumpJson(std::ostream& str) const {
+     dumpJsonStr(str, "direction", direction().ascii());
+     dumpJsonGen(str);
+ }
++void AstModportClockerRef::dump(std::ostream& str) const {
++    this->AstNode::dump(str);
++    str << " CLOCKING";
++}
++void AstModportClockerRef::dumpJson(std::ostream& str) const {
++    dumpJsonGen(str);
++}
+ void AstPin::dump(std::ostream& str) const {
+     this->AstNode::dump(str);
+     if (modVarp()) {
+diff --git a/src/verilog.y b/src/verilog.y
+old mode 100644
+new mode 100755
+index 9fbf16bde..ddaa710aa
+--- a/src/verilog.y
++++ b/src/verilog.y
+@@ -1830,7 +1830,7 @@ modportPortsDecl<nodep>:
+                                                            GRAMMARP->m_modportImpExpActive = false;}
+         //                      // IEEE: modport_clocking_declaration
+         |       yCLOCKING idAny/*clocking_identifier*/
+-                        { $$ = nullptr; BBUNSUP($<fl>1, "Unsupported: Modport clocking"); }
++                        { $$ = new AstModportClockerRef{$<fl>1, *$2}; }
+         //                      // IEEE: yIMPORT modport_tf_port
+         //                      // IEEE: yEXPORT modport_tf_port
+         //                      // modport_tf_port expanded here

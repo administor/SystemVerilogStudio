@@ -1,0 +1,93 @@
+# ============================================================================
+# SystemVerilogStudio
+# Copyright (c) 2026 Simon. All Rights Reserved By Simon.
+# Author: Simon
+# Version: 0.1.0
+# Developed: 2026-12
+# Contact: QQ 1470240938
+# License: Non-commercial use only. Commercial use requires permission.
+# Notice: Developed with the assistance of AI. Development is in progress.
+# ============================================================================
+[build-system]
+requires = ["setuptools>=61.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "svstudio"
+version = "0.1.0"
+description = "SVStudio - the end-to-end SystemVerilog development suite: refactoring, language service, collaboration, lint, format and simulation behind one open spine."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { file = "LICENSE" }
+authors = [{ name = "Simon" }]
+# Copyright (c) 2026 Simon. Non-commercial use only;
+# commercial licensing required — see LICENSE. Developed with AI assistance.
+keywords = ["svstudio", "systemverilog", "verilog", "refactoring", "lsp", "rtl", "hdl", "ide"]
+dependencies = [
+    "tree-sitter>=0.22",
+    "tree-sitter-systemverilog>=0.2",
+    "pygls==1.3.1",
+]
+
+[project.optional-dependencies]
+# Higher-precision semantic backend (if a pyslang wheel is available for your平台)
+slang = ["pyslang"]
+# Native-window GUI mode of `svstudio gui` (falls back to the browser without it)
+gui = ["pywebview>=5.0"]
+# Everything you need to build the standalone binary (packaging/pyinstaller/studio.spec)
+studio = ["pywebview>=5.0", "PyInstaller>=6.0"]
+test = ["pytest>=7.0", "pytest-timeout>=2.0"]
+# Anthropomorphic GUI/E2E tests (tests/gui): drive the real web UI with a
+# headless browser simulating human flows (open project, find in files, rename).
+# Gracefully skipped when the browser isn't installed — install with
+# `pip install -e ".[gui-test]"`, or just `pip install playwright && playwright install chromium`.
+gui-test = ["playwright>=1.40"]
+# Cloud P0 platform. Local (default) deployment only needs the first group of
+# deps (fastapi/uvicorn/pydantic*/httpx/sqlalchemy/aiosqlite/pyjwt); the
+# cloud-only drivers (boto3/asyncpg/redis/aiokafka) are imported lazily and are
+# only required when switching SV_CLOUD_* backends away from local.
+cloud = [
+    "fastapi>=0.110",
+    "uvicorn[standard]>=0.29",
+    "pydantic>=2.6",
+    "pydantic-settings>=2.2",
+    "httpx>=0.27",
+    "sqlalchemy>=2.0",
+    "aiosqlite>=0.20",
+    "asyncpg>=0.29",
+    "boto3>=1.34",
+    "redis>=5.0",
+    "aiokafka>=0.11",
+    "pyjwt>=2.8",
+]
+
+[project.urls]
+Homepage = "https://github.com/workbuddy/svstudio"
+Source = "https://github.com/workbuddy/svstudio"
+Documentation = "https://github.com/workbuddy/svstudio#readme"
+
+[project.scripts]
+SystemVerilogStudio = "svstudio.cli:main"
+SystemVerilogStudio-lsp = "svstudio.server:main"
+SystemVerilogStudio-cloud-serve = "svstudio.cloud.run:main"
+
+[tool.setuptools.packages.find]
+include = ["svstudio*"]
+
+[tool.setuptools.package-data]
+svstudio = [
+    "web/*.html",
+    "web/*.js",
+    "web/*.css",
+    "web/vendor/**/*",
+    "adapters/*.toml",
+    "extensions/**/*.json",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "slow: performance/stress benchmarks (skipped by default; run with `-m slow`)",
+    "gui_shell: desktop shell (pywebview) tests; mocked so they run headless with no display",
+]
+addopts = ["-m", "not slow"]

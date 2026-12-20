@@ -1,0 +1,336 @@
+# ============================================================================
+# SystemVerilogStudio
+# Copyright (c) 2026 Simon. All Rights Reserved By Simon.
+# Author: Simon
+# Version: 0.1.0
+# Developed: 2026-12
+# Contact: QQ 1470240938
+# License: Non-commercial use only. Commercial use requires permission.
+# Notice: Developed with the assistance of AI. Development is in progress.
+# ============================================================================
+"""Shared "how do I actually launch Verilator on this machine" logic.
+
+The simulator adapter and the lint adapter drive the **same** binary. When each
+carried its own bootstrap, they disagreed: the simulator could auto-discover a
+Cygwin-built Verilator and put ``cygwin1.dll`` on PATH, while the linter
+reported the very same install as missing — and, if it did find it, handed a
+Windows path to a binary that only understands POSIX ones. One tool, one
+runtime story: that lives here.
+
+Adapters mix this in and keep their own contracts (``lint`` / ``compile`` /
+``simulate``) untouched — the mixin only answers *where is it* and *how do I
+spawn it*.
+
+Verilator is invoked ONLY as an independent subprocess — never linked or
+inlined — so the IDE's own license is unaffected (ROADMAP §6.3).
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import sys
+from typing import Dict, List, Optional
+
+from .procenv import sanitized_env
+
+# Verilator emits "%Error: <path>:<line>:<col>: <msg>". The path may contain
+# colons (Windows drive letters "C:\..."), so match the LAST "<line>:<col>:".
+DIAG_RE = re.compile(
+    r"^(?P<sev>%Error|%Fatal|%Warning)(?:-[A-Za-z]+)?:\s*"
+    r"(?P<file>.+):(?P<line>\d+):(?P<col>\d+):\s*(?P<msg>.*)$"
+)
+SEV_MAP = {"%error": "error", "%fatal": "error", "%warning": "warning"}
+
+_WIN_PATH_RE = re.compile(r"^([A-Za-z]):[\\/]")
+_CYG_PATH_RE = re.compile(r"^/cygdrive/([a-z])/(.*)$")
+
+
+class VerilatorRuntimeMixin:
+    """Binary discovery, path translation and spawn environment.
+
+    Expects the host adapter to define ``self.path`` (the configured binary).
+    """
+
+    # --- Windows / Cygwin runtime bootstrap -------------------------------
+    @staticmethod
+    def _cygwin_roots() -> List[str]:
+        """Existing Cygwin/MSYS2 installation roots on this Windows host."""
+        if os.name != "nt":
+            return []
+        out: List[str] = []
+        for r in (r"C:\cygwin64", r"C:\cygwin", os.environ.get("CYGWIN_ROOT", "")):
+            if r and os.path.isdir(r) and r not in out:
+                out.append(r)
+        return out
+
+    @staticmethod
+    def _cygwin_bin_candidates() -> List[str]:
+        """Likely locations of the Cygwin/MSYS2 ``bin`` dir on Windows.
+
+        A Cygwin-built Verilator (``verilator.exe`` + ``cygwin1.dll``) needs
+        that ``bin`` dir on PATH so the DLL loads and the g++/make/ar spawned
+        by ``--binary`` resolve. We probe a few common roots.
+        """
+        out: List[str] = []
+        for r in VerilatorRuntimeMixin._cygwin_roots():
+            out.append(os.path.join(r, "bin"))
+            out.append(os.path.join(r, "usr", "local", "bin"))
+        seen = set()
+        uniq: List[str] = []
+        for p in out:
+            if p not in seen:
+                seen.add(p)
+                uniq.append(p)
+        return uniq
+
+    def _may_autodiscover(self) -> bool:
+        """Whether the Cygwin scan may stand in for the configured binary.
+
+        Auto-discovery is a convenience for the *unconfigured* default only.
+        Once the user pins a binary -- e.g. the SVStudio Verilator fork at
+        ``thirdparty/verilator/.../bin/verilator`` -- silently running a
+        *different* Verilator instead would be a 空头支票: ``is_available()``
+        would say yes about a tool the user never asked for, and the run would
+        not exercise their patches. A pinned-but-missing binary must report
+        unavailable, loudly and correctly.
+        """
+        if os.name != "nt":
+            return False
+        base = os.path.basename(self.path)
+        return base == self.path and os.path.splitext(base)[0] == "verilator"
+
+    @staticmethod
+    def _own_tools_candidate_dirs() -> List[str]:
+        """Dirs that may ship a ``verilator_bin.exe``, highest priority first.
+
+        * Frozen (PyInstaller) exe: ``sys._MEIPASS/svstudio/tools/<plat>/``.
+        * Source / editable checkout: ``<svstudio pkg>/tools/<plat>/`` — the
+          very same ``svstudio/tools/win`` tree committed next to the package,
+          so a freshly cloned repo elaborates UVM with *its own* Verilator and
+          needs no host install. (Driven by the requirement: "SVStudio uses
+          its own directory's Verilator from now on.")
+        """
+        plat = "win" if os.name == "nt" else (
+            "mac" if sys.platform == "darwin" else "linux")
+        dirs: List[str] = []
+        if getattr(sys, "frozen", False) and getattr(sys, "_MEIPASS", None):
+            dirs.append(os.path.join(sys._MEIPASS, "svstudio", "tools", plat))
+        # Source / editable install: this module lives at
+        # svstudio/adapters/verilator_runtime.py, so the package dir is two
+        # levels up; the bundled tools tree is svstudio/tools/<plat>.
+        pkg_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        dirs.append(os.path.join(pkg_dir, "tools", plat))
+        return dirs
+
+    def _bundled_tools_dir(self) -> Optional[str]:
+        """Dir holding a Verilator binary shipped *with* SVStudio.
+
+        Walks :meth:`_own_tools_candidate_dirs` and returns the first
+        candidate that actually contains ``verilator_bin.exe``; ``None`` when
+        no shipped binary is present (fall back to host/PATH discovery).
+        """
+        for d in self._own_tools_candidate_dirs():
+            if os.path.isfile(os.path.join(d, "verilator_bin.exe")):
+                return d
+        return None
+
+    def _resolve_binary(self) -> str:
+        """Absolute path to the Verilator executable when not on PATH.
+
+        On Windows the *default* ``path`` ("verilator") may not be on PATH;
+        fall back to scanning the Cygwin candidate dirs for ``verilator.exe``.
+        A user-pinned path is never second-guessed (see ``_may_autodiscover``).
+
+        A Verilator shipped *with* SVStudio (``svstudio/tools/<plat>/``,
+        whether from a frozen exe or a source checkout) wins over every
+        discovery path **for the default** ``path`` — that is how SVStudio
+        uses its own Verilator by default. A user-pinned path is never
+        replaced by it (see ``_may_autodiscover``).
+        """
+        bundled = self._bundled_tools_dir()
+        if bundled and self._may_autodiscover():
+            return os.path.join(bundled, "verilator_bin.exe")
+        if shutil.which(self.path) or os.path.isfile(self.path):
+            return self.path
+        if not self._may_autodiscover():
+            return self.path
+        for b in self._cygwin_bin_candidates():
+            cand = os.path.join(b, "verilator.exe")
+            if os.path.isfile(cand):
+                return cand
+        return self.path
+
+    def _is_verilator_available(self) -> bool:
+        """Truthful probe: the binary must really exist (MEMORY 空头支票 rule)."""
+        if self._bundled_tools_dir() and self._may_autodiscover():
+            return True
+        if shutil.which(self.path) is not None or os.path.isfile(self.path):
+            return True
+        if self._may_autodiscover():
+            for b in self._cygwin_bin_candidates():
+                if os.path.isfile(os.path.join(b, "verilator.exe")):
+                    return True
+        return False
+
+    def _verilator_env(self, argv: Optional[List[str]] = None) -> Dict[str, str]:
+        """Environment for launching Verilator from a plain Windows process.
+
+        Prepends the Cygwin ``bin`` dirs to PATH (so ``cygwin1.dll`` and the
+        toolchain are found) and sets ``VERILATOR_ROOT`` when missing.
+
+        Sanitised **last**, so the PATH we just built is never pruned: a
+        ``--binary`` build spawns thousands of subprocesses through a ~32 KB
+        env+argv block, and one oversized inherited variable kills every one
+        of them (see :mod:`svstudio.adapters.procenv`). Passing ``argv`` lets
+        the pruning stay as small as this particular command requires.
+        """
+        env = dict(os.environ)
+        if os.name == "nt":
+            bins = self._cygwin_bin_candidates()
+            # A Verilator bundled inside the frozen exe ships its own
+            # cygwin1.dll / include/ next to the binary; prepend that dir
+            # so the DLLs load and set VERILATOR_ROOT to it (translated to
+            # the Cygwin form the bundled binary expects) when the user has
+            # not pinned one explicitly.
+            bundled = self._bundled_tools_dir()
+            if bundled and self._may_autodiscover():
+                bins = [bundled] + [b for b in bins if b != bundled]
+                if "VERILATOR_ROOT" not in env:
+                    cfg_root = getattr(self, "verilator_root", None)
+                    env["VERILATOR_ROOT"] = (
+                        self._to_cygwin(bundled)
+                        if self._needs_cygwin_paths() else bundled)
+            parts = env.get("PATH", "").split(os.pathsep)
+            for b in reversed(bins):  # prepend, first-wins
+                if b and b not in parts:
+                    parts.insert(0, b)
+            env["PATH"] = os.pathsep.join(parts)
+            if "VERILATOR_ROOT" not in env:
+                # A configured verilator_root (tools.toml [simulator.verilator])
+                # wins over layout auto-detection. Translate it to the form the
+                # resolved binary expects: Cygwin builds need /cygdrive/... .
+                cfg_root = getattr(self, "verilator_root", None)
+                if cfg_root:
+                    env["VERILATOR_ROOT"] = (
+                        self._to_cygwin(cfg_root)
+                        if self._needs_cygwin_paths() else cfg_root
+                    )
+                else:
+                    for b in bins:
+                        if b.endswith(os.path.join("usr", "local", "bin")):
+                            root = os.path.dirname(os.path.dirname(b))
+                        else:
+                            root = os.path.dirname(b)
+                        share = os.path.join(root, "usr", "local", "share", "verilator")
+                        if os.path.isdir(share):
+                            env["VERILATOR_ROOT"] = share
+                            break
+        return sanitized_env(env, argv=argv)
+
+    # --- path translation (Windows host <-> Cygwin Verilator) -------------
+    _WIN_PATH_RE = _WIN_PATH_RE
+    _CYG_PATH_RE = _CYG_PATH_RE
+
+    def _needs_cygwin_paths(self) -> bool:
+        """Does the resolved binary speak POSIX paths?
+
+        Only a *Cygwin* build does. Translating unconditionally was wrong in
+        both directions: a native Windows Verilator (or the ``.py`` self-test
+        emulator) receiving ``/cygdrive/c/...`` treats it as a relative path
+        and reports a missing file, while a Cygwin build receiving ``C:\\...``
+        does the same. So ask where the binary actually lives.
+        """
+        if os.name != "nt":
+            return False
+        binary = self._resolve_binary()
+        if binary.endswith(".py"):  # emulator/shim runs on the host Python
+            return False
+        resolved = binary if os.path.isfile(binary) else (shutil.which(binary) or binary)
+        try:
+            resolved = os.path.abspath(resolved).lower()
+        except (OSError, ValueError):
+            return False
+        return any(
+            resolved.startswith(os.path.abspath(r).lower() + os.sep)
+            for r in self._cygwin_roots()
+        ) or os.path.isfile(os.path.join(os.path.dirname(resolved), "cygwin1.dll"))
+
+    def _host_to_tool(self, p: str) -> str:
+        """Host path -> the form the resolved Verilator expects."""
+        return self._to_cygwin(p) if self._needs_cygwin_paths() else p
+
+    def _tool_to_host(self, p: str) -> str:
+        """Inverse of :meth:`_host_to_tool`."""
+        return self._to_windows(p) if self._needs_cygwin_paths() else p
+
+    @classmethod
+    def _to_cygwin(cls, p: str) -> str:
+        """Translate a Windows absolute path to Cygwin POSIX form.
+
+        Verilator is a Cygwin binary and only understands POSIX paths; a
+        Windows path like ``C:\\foo`` would be mis-parsed as a relative one.
+        POSIX/relative paths (and already-Cygwin ``/cygdrive/...``) pass
+        through unchanged.
+
+        Every backslash is normalized to a forward slash first, so a path that
+        mixed separators (e.g. a ``C:/...`` uvm_home joined with ``\\src`` by
+        ``os.path.join`` on Windows) becomes clean POSIX before the drive
+        letter is rewritten.
+        """
+        if os.name != "nt":
+            return p
+        p = p.replace("\\", "/")
+        m = _WIN_PATH_RE.match(p)
+        if m:
+            return "/cygdrive/%s%s" % (m.group(1).lower(), p[2:])
+        return p
+
+    @classmethod
+    def _to_windows(cls, p: str) -> str:
+        """Inverse of :meth:`_to_cygwin` for paths Verilator returns."""
+        if os.name != "nt":
+            return p
+        m = _CYG_PATH_RE.match(p)
+        if m:
+            return "%s:\\%s" % (m.group(1).upper(), m.group(2).replace("/", "\\"))
+        if p.startswith("/"):
+            root = os.environ.get("CYGWIN_ROOT", r"C:\cygwin64")
+            return root + p.replace("/", "\\")
+        return p
+
+    @staticmethod
+    def _is_abs(p: str) -> bool:
+        """True for a path Verilator can use as-is (POSIX or Windows root)."""
+        return p.startswith("/") or bool(_WIN_PATH_RE.match(p))
+
+    def _cmd(self, binary: str, *args) -> List[str]:
+        """Build a runnable command for ``binary``.
+
+        A ``.py`` binary (e.g. the self-test Verilator emulator) cannot be
+        exec'd directly on Windows, so wrap it with the Python interpreter.
+        A real Verilator binary is never ``.py`` and runs as-is.
+        """
+        if binary.endswith(".py"):
+            return [sys.executable, binary, *args]
+        return [binary, *args]
+
+    @staticmethod
+    def _parse_diagnostics(stderr: str) -> List[Dict[str, object]]:
+        """Parse Verilator's ``%Error/%Warning`` lines into structured diags."""
+        out: List[Dict[str, object]] = []
+        for line in stderr.splitlines():
+            m = DIAG_RE.match(line)
+            if not m:
+                continue
+            out.append(
+                {
+                    "severity": SEV_MAP.get(m.group("sev").lower(), "warning"),
+                    "file": m.group("file"),
+                    "line": int(m.group("line")),
+                    "column": int(m.group("col")),
+                    "message": m.group("msg"),
+                }
+            )
+        return out

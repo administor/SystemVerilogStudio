@@ -1,0 +1,104 @@
+classDiagram
+    %% ===== Core（依赖图叶子，无云依赖） =====
+    class RefactoringCore {
+        +SVEngine engine
+        +rename(project: Dict~str,str~, cursor_file, row, col, new_name) RenameResult
+        +extract(project, file, start, end, new_name) RenameResult
+        +metrics(project) dict
+        +graph(project) dict
+        +recommend(project) dict
+    }
+    class RpcClient {
+        <<interface>>
+        +rename(project, cursor_file, row, col, new_name) RenameResult
+        +extract(project, file, start, end, new_name) RenameResult
+        +metrics(project) dict
+        +graph(project) dict
+        +recommend(project) dict
+    }
+    class LocalCoreClient {
+        -RefactoringCore _core
+        +rename(...) RenameResult
+    }
+    class HttpCoreClient {
+        -str base_url
+        +rename(...) RenameResult
+    }
+
+    %% ===== 数据平面 =====
+    class ObjectStore {
+        <<interface>>
+        +put_text(bucket, key, text) str
+        +get_text(bucket, key) str
+        +list_objects(bucket, prefix) List~str~
+        +delete(bucket, key) void
+    }
+    class LocalObjectStore
+    class S3ObjectStore
+    class MetadataDB {
+        <<interface>>
+        +create_project(name, owner) ProjectRow
+        +get_project(pid) ProjectRow
+        +save_edit_session(...) EditSessionRow
+        +list_projects() List~ProjectRow~
+    }
+    class SqliteMetadataDB
+    class PostgresMetadataDB
+    class EventBus {
+        <<interface>>
+        +publish(topic, event) void
+        +subscribe(topic, handler) void
+    }
+    class InMemoryEventBus
+    class RedisStreamsBus
+    class KafkaEventBus
+
+    %% ===== 网关 + 鉴权 =====
+    class ApiGateway {
+        +AuthProvider auth
+        +RpcClient core
+        +ObjectStore store
+        +MetadataDB meta
+        +EventBus bus
+        +open_project(req) dict
+        +rename(req) dict
+        +get_file(pid, path) str
+    }
+    class AuthProvider {
+        <<interface>>
+        +resolve(token) Claim
+    }
+    class NoneAuthProvider
+    class JwtAuthProvider
+
+    %% ===== 配置 =====
+    class Settings {
+        +str cloud_env
+        +str object_store_backend
+        +str metadata_db_url
+        +str event_bus_backend
+        +str core_rpc_mode
+        +str core_worker_url
+        +str auth_mode
+        +str log_level
+    }
+
+    %% ---- 关系 ----
+    RpcClient <|.. LocalCoreClient
+    RpcClient <|.. HttpCoreClient
+    LocalCoreClient --> RefactoringCore
+    ObjectStore <|.. LocalObjectStore
+    ObjectStore <|.. S3ObjectStore
+    MetadataDB <|.. SqliteMetadataDB
+    MetadataDB <|.. PostgresMetadataDB
+    EventBus <|.. InMemoryEventBus
+    EventBus <|.. RedisStreamsBus
+    EventBus <|.. KafkaEventBus
+    AuthProvider <|.. NoneAuthProvider
+    AuthProvider <|.. JwtAuthProvider
+    ApiGateway --> RpcClient
+    ApiGateway --> ObjectStore
+    ApiGateway --> MetadataDB
+    ApiGateway --> EventBus
+    ApiGateway --> AuthProvider
+    ApiGateway ..> Settings : get_settings()

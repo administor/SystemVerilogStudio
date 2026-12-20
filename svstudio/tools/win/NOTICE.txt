@@ -1,0 +1,99 @@
+Verilator — bundled binary notice
+==================================
+
+This directory ships a prebuilt Verilator binary (``verilator_bin.exe``) and
+its Cygwin runtime DLLs so the IDE can elaborate SystemVerilog / UVM without
+requiring a separate Verilator install on the host machine.
+
+Verilator is Copyright (C) 2003-2024 by Wilson Snyder, licensed under the
+GNU Lesser General Public License version 3 (LGPL-3.0) or the Artistic
+License 2.0. The full source code is available at https://verilator.org/ and
+https://github.com/verilator/verilator.
+
+The binary in this directory was built from Verilator 5.030 source
+(rev v5.030, 2024-10-27) with local patches that accept three SystemVerilog
+constructs upstream Verilator still rejects as unsupported. The patched
+sources live in the Verilator work tree at
+``C:/cygwin64/home/AI/verilator/src/`` and are mirrored, byte for byte, into
+``svstudio/thirdparty/verilator/src/`` (6 files, +231 / -72 lines).
+
+Patch 1 — ``modport clocking`` (IEEE 1800-2017 §25.7)
+  Modport entries that re-export a clocking block used to be BBUNSUP.
+
+  - ``V3AstNodeOther.h``  — new ``AstModportClockerRef`` class
+  - ``verilog.y``         — grammar rule creates the node (was BBUNSUP)
+  - ``V3AstNodes.cpp``    — dump / dumpJson
+
+Patch 2 — ``default disable iff (expr);`` (IEEE 1800-2017 §16.15)
+  The module-scope default reset condition is captured as a declaration and
+  then folded into the ``disable iff`` of every concurrent assertion in that
+  module that does not carry one of its own.
+
+  - ``V3AstNodeOther.h``  — new ``AstDefaultDisable`` class (op1 = condp)
+  - ``verilog.y``         — grammar rule creates the node (was BBUNSUP)
+  - ``V3Width.cpp``       — widths condp as bool; required because V3Width
+                            runs *before* V3AssertPre, which is what consumes
+                            and removes the declaration
+  - ``V3AssertPre.cpp``   — records the module's default condition and clones
+                            it into each AstPropSpec lacking a disablep
+
+Patch 3 — ``covergroup ... endgroup`` lowering (IEEE 1800-2017 §19)
+  Functional coverage is not modelled. Rather than abort elaboration, a
+  covergroup is lowered to an inert stub class named ``<name>__Vcg`` plus an
+  implicit instance named ``<name>`` in the enclosing scope, so testbench
+  code that instantiates and calls into a covergroup still elaborates and
+  runs. Coverage numbers are therefore always reported as 0.
+
+  Stub API: ``sample()``, ``start()``, ``stop()``, ``set_inst_name(string)``,
+  ``get_coverage()`` and ``get_inst_coverage()`` (both return real 0.0).
+  ``coverpoint`` / ``cross`` / ``bins`` / ``option`` / ``iff`` / ``trans``
+  are parsed for syntax and then discarded.
+
+  - ``verilog.y``         — lowering helpers (``createCovergroupClass``,
+                            ``createCovergroupInst``, ``covDiscard``, …);
+                            ``covergroup_declaration`` is now legal as a
+                            ``class_item`` (was BBUNSUP)
+  - ``V3LinkParse.cpp``   — ``hoistNestedClasses()`` lifts the generated stub
+                            classes out to the nearest package / module,
+                            since Verilator does not support nested classes
+
+CAVEAT: patch 3 changes semantics, not just parsing. Designs relying on real
+functional-coverage results must not use this binary for sign-off.
+
+Patch 4 — concatenated format strings (IEEE 1800-2017 §21.3.3)
+  ``$display`` / ``$sformatf`` and friends accept any expression as their
+  first argument, and splitting a long format across source lines with a
+  concatenation is a very common idiom -- UVM report messages are full of it:
+
+      $sformatf({"  writes : %0d\n",
+                 "  reads  : %0d"}, wr, rd)
+
+  Upstream only promotes the first argument to the format string when it is a
+  *single* string literal. A concatenation was instead consumed as an ordinary
+  numeric argument, so the format text was printed as a several-hundred-bit
+  decimal number and every real argument silently shifted one position. The
+  output was wrong but the run still passed, which makes this worse than an
+  outright error.
+
+  ``{...}`` reaches V3LinkResolve as ``Replicate(Concat(...), 1)`` -- the
+  parser wraps every brace group in a replication -- and V3Const, which would
+  normally fold it, does not run until long after the format has been parsed
+  out. The fix folds string-literal Concat / ConcatN / Replicate / ReplicateN
+  trees into the format text at link-resolve time.
+
+  - ``V3LinkResolve.cpp`` — new ``stringConcatValue()`` helper; the
+                            ``!hasFormat()`` branch of ``visit(AstSFormatF*)``
+                            now falls back to it when the first argument is
+                            not a bare ``AstConst``
+
+  Still unsupported (unchanged by this patch): a format string held in a
+  variable, e.g. ``string f = {...}; $sformatf(f, x);``. The format must be a
+  compile-time constant, because Verilator binds the conversion of each
+  argument at elaboration time.
+
+Cygwin runtime DLLs (``cygwin1.dll``, ``cygiconv-2.dll``, ``cygintl-8.dll``)
+are part of the Cygwin DLL API Library, licensed under the Cygwin / LGPL-2.1
+ DLL API exception. Source: https://cygwin.com/
+
+Verilator is invoked ONLY as an independent subprocess — never linked or
+inlined into the IDE — so the IDE's own license remains unaffected.

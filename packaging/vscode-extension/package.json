@@ -1,0 +1,53 @@
+{
+  "name": "svstudio",
+  "displayName": "SystemVerilog Refactor",
+  "description": "Scalable SystemVerilog refactoring (cross-file rename / scoped rename / extract) powered by the svstudio LSP server.",
+  "version": "0.1.0",
+  "publisher": "simon",
+  "license": "SEE LICENSE IN LICENSE.md",
+  "author": "Simon",
+  "engines": { "vscode": "^1.80.0" },
+  "categories": ["Programming Languages", "Linters", "Refactoring"],
+  "activationEvents": ["onLanguage:systemverilog", "onCommand:svstudio.history", "onCommand:svstudio.studio"],
+  "main": "./extension.js",
+  "contributes": {
+    "commands": [
+      { "command": "svstudio.history", "title": "SV Refactor: Show History" },
+      { "command": "svstudio.undo", "title": "SV Refactor: Undo Last Refactoring" },
+      { "command": "svstudio.studio", "title": "SV Refactor: Open Studio (复杂度/类图/推荐)" },
+      { "command": "svstudio.install", "title": "SV Refactor: Install Backend (pip)" }
+    ],
+    "configuration": {
+      "title": "SV Refactor",
+      "properties": {
+        "svstudio.serverPath": {
+          "type": "string",
+          "default": "SystemVerilogStudio-lsp",
+          "description": "Path or command to the SystemVerilogStudio LSP server (SystemVerilogStudio-lsp)."
+        },
+        "svstudio.python": {
+          "type": "string",
+          "default": "",
+          "description": "Python interpreter to use if serverPath is empty (runs `python -m svstudio.server`)."
+        },
+        "svstudio.backend": {
+          "type": "string",
+          "default": "auto",
+          "enum": ["auto", "treesitter", "slang"],
+          "description": "Parser backend."
+        }
+      }
+    },
+    "languages": [
+      {
+        "id": "systemverilog",
+        "extensions": [".sv", ".svh"],
+        "aliases": ["SystemVerilog", "sv"],
+        "configuration": "./language-configuration.json"
+      }
+    ]
+  },
+  "dependencies": {
+    "vscode-languageclient": "^9.0.1"
+  }
+}

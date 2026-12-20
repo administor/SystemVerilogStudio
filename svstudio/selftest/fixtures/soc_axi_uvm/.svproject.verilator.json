@@ -1,0 +1,41 @@
+{
+  "version": "0.1.0",
+  "name": "soc_axi_uvm",
+  "simulator": "verilator",
+  "sim_params": {
+    "uvm_home": "uvm_compat",
+    "uvm_test": "base_test",
+    "top": "tb_top",
+    "incdirs": ["rtl", "tb"],
+    "mdir": "_vobj_suite",
+    "prefix": "soc_axi_uvm",
+    "timeout": 7200,
+    "make_flags": "OPT_FAST=-O0 OPT_SLOW=-O0",
+    "timing": true,
+    "coverage": true,
+    "verilator_defines": ["UVM_NO_DEPRECATED", "UVM_OBJECT_MUST_HAVE_CONSTRUCTOR"],
+    "waivers": [
+      "WIDTHTRUNC", "WIDTHEXPAND", "SYMRSVDWORD", "CASTCONST", "REALCVT",
+      "CONSTRAINTIGN", "CASEINCOMPLETE", "CASEX", "IMPLICIT", "UNSIGNED",
+      "TIMESCALEMOD", "MISINDENT"
+    ]
+  },
+  "filelist": [
+    "rtl/axi_types_pkg.sv",
+    "rtl/rr_arbiter.sv",
+    "rtl/wrr_arbiter.sv",
+    "rtl/skid_buffer.sv",
+    "rtl/axi_interconnect.sv",
+    "tb/axi_if.sv",
+    "tb/axi_slave_mem.sv",
+    "tb/axi_uvm_pkg.sv",
+    "tb/tb_top.sv"
+  ],
+  "regress": {
+    "list": "regress.list",
+    "timeout": 900,
+    "jobs": 1,
+    "gate": "pass",
+    "mode": "batch"
+  }
+}

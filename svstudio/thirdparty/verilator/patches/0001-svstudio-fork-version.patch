@@ -1,0 +1,14 @@
+diff --git a/configure.ac b/configure.ac
+index 6d01254..1b4545f 100644
+--- a/configure.ac
++++ b/configure.ac
+@@ -10,7 +10,8 @@
+ # Then 'make maintainer-dist'
+ #AC_INIT([Verilator],[#.### YYYY-MM-DD])
+ #AC_INIT([Verilator],[#.### devel])
+-AC_INIT([Verilator],[5.030 2024-10-27],
++dnl --- SVStudio fork: brand the version so the custom-built binary is identifiable.
++AC_INIT([Verilator],[5.030.svstudio 2024-10-27],
+         [https://verilator.org],
+         [verilator],[https://verilator.org])
+ 

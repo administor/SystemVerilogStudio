@@ -1,0 +1,157 @@
+From: SVStudio <svstudio@localhost>
+Subject: [PATCH 0003] Support 'default disable iff (expr)' (IEEE 1800-2023 16.15)
+
+A module-scope default for the disable condition of every concurrent
+assertion that does not carry its own:
+
+    default disable iff (!rst_n);
+    assert property (@(posedge clk) req |-> ##[1:5] ack);
+
+Upstream rejects the declaration with "Unsupported: default disable iff", so
+an assertion file written the standard way does not elaborate at all -- and
+merely deleting the line silently changes the meaning of every assertion under
+it, since they would then also fire during reset.
+
+The declaration becomes an AstDefaultDisable that V3AssertPre consumes: it
+records the module's condition, clones it into each AstPropSpec lacking a
+disablep, and drops the declaration once the module has been walked.
+
+V3Width must handle the node even though V3AssertPre deletes it, because
+V3Width runs *first*; the condition it widths is the very expression that later
+ends up as each assertion's disablep. More than one declaration per module is
+an error, as the standard requires.
+
+Applies to: upstream verilator/verilator tag v5.030 (pristine).
+Apply with: git apply patches/0003-default-disable-iff.patch
+---
+ src/V3AssertPre.cpp  |   32 ++++++++++++++++++++++++++++++++
+ src/V3AstNodeOther.h |   14 ++++++++++++++
+ src/V3Width.cpp      |    7 +++++++
+ src/verilog.y        |    2 +-
+ 4 files changed, 54 insertions(+), 1 deletion(-)
+diff --git a/src/V3AssertPre.cpp b/src/V3AssertPre.cpp
+index d22004656..322774882 100644
+--- a/src/V3AssertPre.cpp
++++ b/src/V3AssertPre.cpp
+@@ -46,6 +46,10 @@ private:
+     AstClocking* m_clockingp = nullptr;  // Current clocking block
+     // Reset each module:
+     AstClocking* m_defaultClockingp = nullptr;  // Default clocking for the current module
++    // "default disable iff (expr);" of the current module, or nullptr.
++    // Points at the expression still owned by its AstDefaultDisable declaration,
++    // which is deleted only after the module's children have been iterated.
++    AstNodeExpr* m_defaultDisablep = nullptr;
+     // Reset each assertion:
+     AstSenItem* m_senip = nullptr;  // Last sensitivity
+     // Reset each always:
+@@ -530,6 +534,12 @@ private:
+             nodep->v3warn(E_UNSUPPORTED, "Unsupported: Only one PSL clock allowed per assertion");
+         // Block is the new expression to evaluate
+         AstNodeExpr* blockp = VN_AS(nodep->propp()->unlinkFrBack(), NodeExpr);
++        // IEEE 1800-2023 16.15: a scope-level "default disable iff" supplies the
++        // disable condition for every concurrent assertion in that scope that
++        // does not declare one of its own.
++        if (!nodep->disablep() && m_defaultDisablep) {
++            nodep->disablep(m_defaultDisablep->cloneTreePure(false));
++        }
+         if (AstNodeExpr* const disablep = nodep->disablep()) {
+             m_disablep = disablep->cloneTreePure(false);
+             if (VN_IS(nodep->backp(), Cover)) {
+@@ -547,8 +557,10 @@ private:
+     }
+     void visit(AstNodeModule* nodep) override {
+         VL_RESTORER(m_defaultClockingp);
++        VL_RESTORER(m_defaultDisablep);
+         VL_RESTORER(m_modp);
+         m_defaultClockingp = nullptr;
++        m_defaultDisablep = nullptr;
+         nodep->foreach([&](AstClocking* const clockingp) {
+             if (clockingp->isDefault()) {
+                 if (m_defaultClockingp) {
+@@ -558,8 +570,28 @@ private:
+                 m_defaultClockingp = clockingp;
+             }
+         });
++        // Collect "default disable iff" before the assertions that consume it are
++        // visited; the declarations are dropped again once the module is done.
++        std::vector<AstDefaultDisable*> defaultDisablesp;
++        nodep->foreach([&](AstDefaultDisable* const disablep) {
++            if (m_defaultDisablep) {
++                disablep->v3error("Only one 'default disable iff' allowed per module"
++                                  " (IEEE 1800-2023 16.15)");
++            } else {
++                m_defaultDisablep = disablep->condp();
++            }
++            defaultDisablesp.push_back(disablep);
++        });
+         m_modp = nodep;
+         iterateChildren(nodep);
++        for (AstDefaultDisable* const disablep : defaultDisablesp) {
++            VL_DO_DANGLING(pushDeletep(disablep->unlinkFrBack()), disablep);
++        }
++        m_defaultDisablep = nullptr;
++    }
++    void visit(AstDefaultDisable*) override {
++        // Recorded by visit(AstNodeModule) above; the declaration itself emits
++        // no code and must not reach later passes.
+     }
+     void visit(AstProperty* nodep) override {
+         // The body will be visited when will be substituted in place of property reference
+diff --git a/src/V3AstNodeOther.h b/src/V3AstNodeOther.h
+index 8387f70c9..56da5961f 100644
+--- a/src/V3AstNodeOther.h
++++ b/src/V3AstNodeOther.h
+@@ -1075,6 +1075,20 @@ public:
+     bool same(const AstNode*) const override { return true; }
+     string path() const { return m_path; }
+ };
++class AstDefaultDisable final : public AstNode {
++    // IEEE 1800-2023 16.15: "default disable iff (expr);" -- a module/scope-level
++    // default for the `disable iff` of every concurrent assertion in that scope
++    // that does not carry its own.  Consumed and removed by V3AssertPre.
++    // Parents: MODULE
++    // @astgen op1 := condp : AstNodeExpr  // Disable condition
++public:
++    AstDefaultDisable(FileLine* fl, AstNodeExpr* condp)
++        : ASTGEN_SUPER_DefaultDisable(fl) {
++        this->condp(condp);
++    }
++    ASTGEN_MEMBERS_AstDefaultDisable;
++    bool same(const AstNode* /*samep*/) const override { return true; }
++};
+ class AstDpiExport final : public AstNode {
+     // We could put an AstNodeFTaskRef instead of the verilog function name,
+     // however we're not *calling* it, so that seems somehow wrong.
+diff --git a/src/V3Width.cpp b/src/V3Width.cpp
+index 1f7c25235..7cd99d708 100644
+--- a/src/V3Width.cpp
++++ b/src/V3Width.cpp
+@@ -5507,6 +5507,13 @@ class WidthVisitor final : public VNVisitor {
+         assertAtStatement(nodep);
+         userIterateChildren(nodep, WidthVP{SELF, BOTH}.p());
+     }
++    void visit(AstDefaultDisable* nodep) override {
++        // Widthed here because V3AssertPre, which consumes and removes the
++        // declaration, only runs after V3Width.  The condition ends up as the
++        // disablep of every assertion in scope, so width it the same way.
++        assertAtStatement(nodep);
++        iterateCheckBool(nodep, "Default disable iff", nodep->condp(), BOTH);
++    }
+     void visit(AstAssert* nodep) override {
+         assertAtStatement(nodep);
+         iterateCheckBool(nodep, "Property", nodep->propp(), BOTH);  // it's like an if() condition.
+diff --git a/src/verilog.y b/src/verilog.y
+old mode 100644
+new mode 100755
+index 9fbf16bde..ddaa710aa
+--- a/src/verilog.y
++++ b/src/verilog.y
+@@ -2780,7 +2780,7 @@ module_or_generate_item_declaration<nodep>:     // ==IEEE: module_or_generate_it
+         |       yDEFAULT yCLOCKING idAny/*new-clocking_identifier*/ ';'
+                         { $$ = nullptr; BBUNSUP($1, "Unsupported: default clocking identifier"); }
+         |       yDEFAULT yDISABLE yIFF expr/*expression_or_dist*/ ';'
+-                        { $$ = nullptr; BBUNSUP($1, "Unsupported: default disable iff"); }
++                        { $$ = new AstDefaultDisable{$1, $4}; }
+         ;
+ 
+ aliasEqList:                    // IEEE: part of net_alias

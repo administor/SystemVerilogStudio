@@ -1,0 +1,31 @@
+{
+  "version": "0.1.0",
+  "name": "axi_uvm_bus",
+  "simulator": "verilator",
+  "sim_params": {
+    "uvm_home": "uvm_compat",
+    "uvm_test": "directed_test",
+    "top": "tb",
+    "incdirs": ["."],
+    "mdir": "_vobj",
+    "prefix": "axi_uvm",
+    "timeout": 5400,
+    "make_flags": "OPT_FAST=-O0 OPT_SLOW=-O0",
+    "waivers": [
+      "WIDTHTRUNC", "WIDTHEXPAND", "SYMRSVDWORD", "CASTCONST", "REALCVT",
+      "CONSTRAINTIGN", "CASEINCOMPLETE", "CASEX", "IMPLICIT", "UNSIGNED",
+      "TIMESCALEMOD", "MISINDENT"
+    ]
+  },
+  "filelist": [
+    "design.sv",
+    "tb_directed.sv"
+  ],
+  "regress": {
+    "list": "regress.list",
+    "timeout": 300,
+    "jobs": 1,
+    "gate": "pass",
+    "mode": "batch"
+  }
+}

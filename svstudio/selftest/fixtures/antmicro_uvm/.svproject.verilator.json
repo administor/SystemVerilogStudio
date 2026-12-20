@@ -1,0 +1,26 @@
+{
+  "version": "0.1.0",
+  "name": "antmicro_uvm",
+  "simulator": "verilator",
+  "sim_params": {
+    "uvm_home": "../uart_uvm/uvm_compat",
+    "uvm_test": "sig_model_test",
+    "sim_timeout": 600,
+    "top": "tbench_top",
+    "incdirs": ["."],
+    "mdir": "_vobj",
+    "timeout": 7200,
+    "trace": false,
+    "make_flags": "OPT_FAST=-O0 OPT_SLOW=-O0",
+    "waivers": [
+      "WIDTHTRUNC", "WIDTHEXPAND", "SYMRSVDWORD", "CASTCONST", "REALCVT",
+      "CONSTRAINTIGN", "CASEINCOMPLETE", "CASEX", "IMPLICIT", "UNSIGNED",
+      "TIMESCALEMOD", "MISINDENT"
+    ]
+  },
+  "filelist": [
+    "sig_if.sv",
+    "sig_pkg.sv",
+    "tb.sv"
+  ]
+}

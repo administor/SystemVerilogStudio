@@ -1,0 +1,36 @@
+{
+  "version": "0.1.0",
+  "name": "uart_uvm",
+  "simulator": "questa",
+  "sim_params": {
+    "uvm_home": "C:/intelFPGA/20.1/modelsim_ase/verilog_src/uvm-1.2",
+    "top": "top",
+    "test": "UART_test_base",
+    "lang": "-sv",
+    "incdirs": ["top", "rtl"]
+  },
+  "filelist": [
+    "rtl/uart_defines.v",
+    "rtl/timescale.v",
+    "rtl/uart_debug_if.v",
+    "rtl/raminfr.v",
+    "rtl/uart_sync_flops.v",
+    "rtl/uart_rfifo.v",
+    "rtl/uart_tfifo.v",
+    "rtl/uart_receiver.v",
+    "rtl/uart_transmitter.v",
+    "rtl/uart_regs.v",
+    "rtl/uart_wb.v",
+    "rtl/uart_top.v",
+    "rtl/if.sv",
+    "top/UART_pkg.sv",
+    "top/top.sv"
+  ],
+  "regress": {
+    "list": "regress.list",
+    "timeout": 300,
+    "jobs": 1,
+    "gate": "pass",
+    "mode": "batch"
+  }
+}

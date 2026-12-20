@@ -1,0 +1,18 @@
+{
+  "id": "svstudio",
+  "name": "SystemVerilog Refactor",
+  "programArgs": {
+    "windows": "cmd /C SystemVerilogStudio-lsp",
+    "default": "SystemVerilogStudio-lsp"
+  },
+  "expandConfiguration": false,
+  "fileTypeMappings": [
+    {
+      "fileType": {
+        "name": "SystemVerilog",
+        "patterns": ["*.sv", "*.svh"]
+      },
+      "languageId": "systemverilog"
+    }
+  ]
+}

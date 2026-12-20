@@ -1,0 +1,15 @@
+# Normalize line endings to LF in the repository (cross-platform collaboration)
+* text=auto eol=lf
+
+# Shell / PowerShell scripts keep LF explicitly
+*.sh text eol=lf
+*.ps1 text eol=lf
+
+# Binary / generated assets that must NOT be normalized
+*.png binary
+*.jpg binary
+*.gif binary
+*.ico binary
+*.woff binary
+*.woff2 binary
+*.ttf binary

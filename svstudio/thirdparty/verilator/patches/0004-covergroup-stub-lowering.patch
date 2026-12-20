@@ -1,0 +1,435 @@
+From: SVStudio <svstudio@localhost>
+Subject: [PATCH 0004] Lower 'covergroup ... endgroup' to an inert stub class
+
+Functional coverage is not modelled by Verilator, and upstream rejects a
+covergroup outright ("Unsupported: covergroup within class"). That is fatal for
+UVM environments, where a coverage collector is a routine component: the
+covergroup is never the thing under test, but its mere presence blocks the run.
+
+A covergroup is lowered to an ordinary class named <name>__Vcg plus the
+implicit instance <name> that IEEE 1800-2023 19.4 says an embedded covergroup
+declares, so testbench code that constructs a covergroup and calls into it
+elaborates and runs unchanged.
+
+Stub API: sample(), start(), stop(), set_inst_name(string), get_coverage() and
+get_inst_coverage() (both real, always 0.0). A "with function sample(...)"
+clause becomes the sample() prototype so user calls still typecheck.
+coverpoint / cross / bins / option / iff / trans are parsed for syntax and
+discarded via covDiscard().
+
+Verilator has no nested classes, so V3LinkParse::hoistNestedClasses() lifts a
+generated stub out of its enclosing class to the nearest package or module,
+deepest first.
+
+CAVEAT -- this patch changes semantics, not just parsing: coverage is always
+reported as 0%. It exists so a coverage-carrying testbench can be *simulated*
+on Verilator. Do not use a binary carrying this patch for coverage sign-off.
+
+Applies to: upstream verilator/verilator tag v5.030 (pristine).
+Apply with: git apply patches/0004-covergroup-stub-lowering.patch
+---
+ src/V3LinkParse.cpp |   32 ++++++++-
+ src/verilog.y       |  189 ++++++++++++++++++++++++++++++++-------------------
+ 2 files changed, 151 insertions(+), 70 deletions(-)
+diff --git a/src/V3LinkParse.cpp b/src/V3LinkParse.cpp
+index faa31fe0c..120b03443 100644
+--- a/src/V3LinkParse.cpp
++++ b/src/V3LinkParse.cpp
+@@ -63,6 +63,10 @@ class LinkParseVisitor final : public VNVisitor {
+     VLifetime m_lifetime = VLifetime::STATIC;  // Propagating lifetime
+     bool m_insideLoop = false;  // True if the node is inside a loop
+     VDouble0 m_statModules;  // Number of modules seen
++    // Nearest enclosing package/module (never a class), target for class hoisting
++    AstNodeModule* m_hoistModp = nullptr;
++    // Classes nested inside a class (created by covergroup lowering) and where they belong
++    std::vector<std::pair<AstClass*, AstNodeModule*>> m_hoistClassps;
+ 
+     // METHODS
+     void cleanFileline(AstNode* nodep) {
+@@ -621,11 +625,21 @@ class LinkParseVisitor final : public VNVisitor {
+         VL_RESTORER(m_genblkNum);
+         VL_RESTORER(m_beginDepth);
+         VL_RESTORER(m_lifetime);
++        VL_RESTORER(m_hoistModp);
+         {
+             // Module: Create sim table for entire module and iterate
+             cleanFileline(nodep);
+             // Classes inherit from upper package
+             if (m_modp && nodep->timeunit().isNone()) nodep->timeunit(m_modp->timeunit());
++            // Covergroup lowering leaves a stub class nested inside a class;
++            // record it so it can be moved up to the enclosing package/module
++            if (AstClass* const classp = VN_CAST(nodep, Class)) {
++                if (VN_IS(m_modp, Class) && m_hoistModp) {
++                    m_hoistClassps.emplace_back(classp, m_hoistModp);
++                }
++            } else {
++                m_hoistModp = nodep;
++            }
+             m_modp = nodep;
+             m_anonUdpId = 0;
+             m_genblkAbove = 0;
+@@ -901,9 +915,25 @@ class LinkParseVisitor final : public VNVisitor {
+         iterateChildren(nodep);
+     }
+ 
++    // Move covergroup stub classes out of their enclosing class, so later
++    // stages never see a class nested inside another class
++    void hoistNestedClasses() {
++        // Deepest first, so an inner class is detached before its container moves
++        for (auto it = m_hoistClassps.rbegin(); it != m_hoistClassps.rend(); ++it) {
++            AstClass* const classp = it->first;
++            AstNodeModule* const modp = it->second;
++            classp->unlinkFrBack();
++            modp->addStmtsp(classp);
++        }
++        m_hoistClassps.clear();
++    }
++
+ public:
+     // CONSTRUCTORS
+-    explicit LinkParseVisitor(AstNetlist* rootp) { iterate(rootp); }
++    explicit LinkParseVisitor(AstNetlist* rootp) {
++        iterate(rootp);
++        hoistNestedClasses();
++    }
+     ~LinkParseVisitor() override {
+         V3Stats::addStatSum(V3Stats::STAT_SOURCE_MODULES, m_statModules);
+     }
+diff --git a/src/verilog.y b/src/verilog.y
+old mode 100644
+new mode 100755
+index 9fbf16bde..ddaa710aa
+--- a/src/verilog.y
++++ b/src/verilog.y
+@@ -198,6 +198,68 @@ public:
+         PARSEP->tagNodep(nodep);
+         return nodep;
+     }
++    //--------------------------------------------------------------------
++    // Covergroup lowering.
++    //
++    // Functional coverage collection is not implemented, but designs that
++    // merely instantiate covergroups (UVM environments in particular) must
++    // still elaborate.  A covergroup is therefore lowered to an ordinary
++    // class holding stub methods, plus the implicit instance variable that
++    // IEEE 1800-2023 19.4 says an embedded covergroup declares.  Coverpoints,
++    // crosses and bins are parsed and discarded.
++    // Discard parsed-but-unused coverage sub-trees, returning nullptr so the
++    // caller can assign to any pointer typed $$
++    static std::nullptr_t covDiscard(AstNode* n1p = nullptr, AstNode* n2p = nullptr,
++                                     AstNode* n3p = nullptr, AstNode* n4p = nullptr) {
++        if (n1p) n1p->deleteTree();
++        if (n2p) n2p->deleteTree();
++        if (n3p) n3p->deleteTree();
++        if (n4p) n4p->deleteTree();
++        return nullptr;
++    }
++    static string covergroupClassName(const string& name) { return name + "__Vcg"; }
++    static string covergroupInstName(const string& className) {
++        const string suffix = "__Vcg";
++        return className.size() > suffix.size()
++                   ? className.substr(0, className.size() - suffix.size())
++                   : className;
++    }
++    AstClass* createCovergroupClass(FileLine* fl, const string& name) {
++        AstClass* const classp = new AstClass{fl, covergroupClassName(name)};
++        v3Global.setHasClasses();
++        return classp;
++    }
++    static AstFunc* createCovergroupRealFunc(FileLine* fl, const string& name) {
++        AstFunc* const funcp
++            = new AstFunc{fl, name, nullptr, new AstBasicDType{fl, VBasicDTypeKwd::DOUBLE}};
++        funcp->addStmtsp(new AstReturn{fl, new AstConst{fl, AstConst::RealDouble{}, 0.0}});
++        return funcp;
++    }
++    static AstTask* createCovergroupStringTask(FileLine* fl, const string& name,
++                                               const string& portName) {
++        AstVar* const portp = new AstVar{fl, VVarType::PORT, portName, VFlagChildDType{},
++                                         new AstBasicDType{fl, VBasicDTypeKwd::STRING}};
++        portp->direction(VDirection::INPUT);
++        portp->declDirection(VDirection::INPUT);
++        return new AstTask{fl, name, portp};
++    }
++    AstNode* createCovergroupInst(AstClass* classp, AstNode* samplep) {
++        FileLine* const fl = classp->fileline();
++        classp->addMembersp(samplep ? samplep : new AstTask{fl, "sample", nullptr});
++        classp->addMembersp(createCovergroupRealFunc(fl, "get_coverage"));
++        classp->addMembersp(createCovergroupRealFunc(fl, "get_inst_coverage"));
++        classp->addMembersp(new AstTask{fl, "start", nullptr});
++        classp->addMembersp(new AstTask{fl, "stop", nullptr});
++        classp->addMembersp(createCovergroupStringTask(fl, "set_inst_name", "name"));
++        AstVar* const varp
++            = new AstVar{fl, VVarType::MEMBER, covergroupInstName(classp->name()),
++                         VFlagChildDType{}, new AstClassRefDType{fl, classp, nullptr}};
++        return AstNode::addNext<AstNode, AstNode>(classp, varp);
++    }
++    void endLabelCovergroup(FileLine* fl, AstClass* classp, string* endnamep) {
++        endLabel(fl, AstNode::prettyName(covergroupInstName(classp->name())), endnamep);
++    }
++    //--------------------------------------------------------------------
+     void endLabel(FileLine* fl, AstNode* nodep, string* endnamep) {
+         endLabel(fl, nodep->prettyName(), endnamep);
+     }
+@@ -3939,18 +4001,16 @@ value_range<nodeExprp>:         // ==IEEE: value_range/open_value_range
+         ;
+ 
+ covergroup_value_range<nodeExprp>:  // ==IEEE-2012: covergroup_value_range
++        //              // Bin contents are discarded; see createCovergroupClass
+                 cgexpr                                  { $$ = $1; }
+-        |       '[' cgexpr ':' cgexpr ']'
+-                        { $$ = nullptr; BBUNSUP($1, "Unsupported: covergroup value range"); }
++        |       '[' cgexpr ':' cgexpr ']'               { $$ = GRAMMARP->covDiscard($2, $4); }
+         //              // IEEE-2023: added all four:
+         //              // Skipped as '$' is part of our expr
+         //              // IEEE-2023: '[' '$' ':' cgexpr ']'
+         //              // Skipped as '$' is part of our expr
+         //              // IEEE-2023: '[' cgexpr ':' '$' ']'
+-        |       '[' cgexpr yP_PLUSSLASHMINUS cgexpr ']'
+-                        { $$ = nullptr; BBUNSUP($1, "Unsupported: covergroup value range"); }
+-        |       '[' cgexpr yP_PLUSPCTMINUS cgexpr ']'
+-                        { $$ = nullptr; BBUNSUP($1, "Unsupported: covergroup value range"); }
++        |       '[' cgexpr yP_PLUSSLASHMINUS cgexpr ']' { $$ = GRAMMARP->covDiscard($2, $4); }
++        |       '[' cgexpr yP_PLUSPCTMINUS cgexpr ']'   { $$ = GRAMMARP->covDiscard($2, $4); }
+         ;
+ 
+ caseCondList<nodeExprp>:        // IEEE: part of case_item
+@@ -6586,29 +6646,29 @@ covergroup_declaration<nodep>:  // ==IEEE: covergroup_declaration
+                 covergroup_declarationFront coverage_eventE ';'
+         /*cont*/    coverage_spec_or_optionListE
+         /*cont*/    yENDGROUP endLabelE
+-                        { $$ = $1;
+-                          SYMP->popScope($$);
+-                          GRAMMARP->endLabel($<fl>6, $1, $6); }
++                        { SYMP->popScope($1);
++                          GRAMMARP->endLabelCovergroup($<fl>6, $1, $6);
++                          $$ = GRAMMARP->createCovergroupInst($1, $2); }
+         |       covergroup_declarationFront '(' tf_port_listE ')'
+         /*cont*/    coverage_eventE ';' coverage_spec_or_optionListE
+         /*cont*/    yENDGROUP endLabelE
+-                        { $$ = $1;
+-                          SYMP->popScope($$);
+-                          GRAMMARP->endLabel($<fl>9, $1, $9); }
++                        { SYMP->popScope($1);
++                          GRAMMARP->endLabelCovergroup($<fl>9, $1, $9);
++                          if ($3) VL_DO_DANGLING($3->deleteTree(), $3);
++                          $$ = GRAMMARP->createCovergroupInst($1, $5); }
+         //                      // IEEE 1800-2023 added:
+         |       covergroup_declarationFront yEXTENDS idAny/*covergroup_identifier*/
+         /*cont*/    ';' coverage_spec_or_optionListE
+         /*cont*/    yENDGROUP endLabelE
+-                        { $$ = $1;
+-                          SYMP->popScope($$);
+-                          GRAMMARP->endLabel($<fl>7, $1, $7); }
++                        { SYMP->popScope($1);
++                          GRAMMARP->endLabelCovergroup($<fl>7, $1, $7);
++                          $$ = GRAMMARP->createCovergroupInst($1, nullptr); }
+         ;
+ 
+-covergroup_declarationFront<constraintp>:  // IEEE: part of covergroup_declaration
++covergroup_declarationFront<classp>:  // IEEE: part of covergroup_declaration
+                 yCOVERGROUP idAny
+-                        { $$ = new AstConstraint{$<fl>2, *$2, nullptr};
+-                          BBUNSUP($<fl>1, "Unsupported: covergroup");
+-                          SYMP->pushNew($<constraintp>$); }
++                        { $$ = GRAMMARP->createCovergroupClass($<fl>2, *$2);
++                          SYMP->pushNew($<classp>$); }
+         ;
+ 
+ cgexpr<nodeExprp>:  // IEEE-2012: covergroup_expression, before that just expression
+@@ -6637,35 +6697,34 @@ coverage_option<nodep>:  // ==IEEE: coverage_option
+         //                      // option/type_option aren't really keywords
+                 id/*yOPTION | yTYPE_OPTION*/ '.' idAny/*member_identifier*/ '=' expr
+                         { // TODO: check that 'id' is 'option' or 'type_option'
+-                          $$ = nullptr; BBUNSUP($<fl>1, "Unsupported: coverage option"); }
++                          $$ = GRAMMARP->covDiscard($5); }
+         ;
+ 
+ cover_point<nodep>:  // ==IEEE: cover_point
+         //              // [ [ data_type_or_implicit ] cover_point_identifier ':' ] yCOVERPOINT
+                 yCOVERPOINT expr iffE bins_or_empty
+-                        { $$ = nullptr; BBUNSUP($<fl>1, "Unsupported: cover point"); }
++                        { $$ = GRAMMARP->covDiscard($2, $3, $4); }
+         //                      // IEEE-2012: class_scope before an ID
+         |       id/*cover_point_id*/ ':' yCOVERPOINT expr iffE bins_or_empty
+-                        { $$ = nullptr; BBUNSUP($<fl>3, "Unsupported: cover point"); }
++                        { $$ = GRAMMARP->covDiscard($4, $5, $6); }
+         //                      // data_type_or_implicit expansion
+         |       data_type id/*cover_point_id*/ ':' yCOVERPOINT expr iffE bins_or_empty
+-                        { $$ = nullptr; BBUNSUP($<fl>4, "Unsupported: cover point"); }
++                        { $$ = GRAMMARP->covDiscard($1, $5, $6, $7); }
+         |       yVAR data_type id/*cover_point_id*/ ':' yCOVERPOINT expr iffE bins_or_empty
+-                        { $$ = nullptr; BBUNSUP($<fl>5, "Unsupported: cover point"); }
++                        { $$ = GRAMMARP->covDiscard($2, $6, $7, $8); }
+         |       yVAR implicit_typeE id/*cover_point_id*/ ':' yCOVERPOINT expr iffE bins_or_empty
+-                        { $$ = nullptr; BBUNSUP($<fl>5, "Unsupported: cover point"); }
++                        { $$ = GRAMMARP->covDiscard($2, $6, $7, $8); }
+         |       signingE rangeList id/*cover_point_id*/ ':' yCOVERPOINT expr iffE bins_or_empty
+-                        { $$ = nullptr; BBUNSUP($<fl>5, "Unsupported: cover point"); }
++                        { $$ = GRAMMARP->covDiscard($2, $6, $7, $8); }
+         |       signing id/*cover_point_id*/ ':' yCOVERPOINT expr iffE bins_or_empty
+-                        { $$ = nullptr; BBUNSUP($<fl>4, "Unsupported: cover point"); }
++                        { $$ = GRAMMARP->covDiscard($5, $6, $7); }
+         //                      // IEEE-2012:
+         |       bins_or_empty                           { $$ = $1; }
+         ;
+ 
+ iffE<nodep>:  // IEEE: part of cover_point, others
+                 /* empty */                             { $$ = nullptr; }
+-        |       yIFF '(' expr ')'
+-                        { $$ = nullptr; BBUNSUP($<fl>1, "Unsupported: cover 'iff'"); }
++        |       yIFF '(' expr ')'                       { $$ = GRAMMARP->covDiscard($3); }
+         ;
+ 
+ bins_or_empty<nodep>:  // ==IEEE: bins_or_empty
+@@ -6690,30 +6749,30 @@ bins_or_options<nodep>:  // ==IEEE: bins_or_options
+                 coverage_option                         { $$ = $1; }
+         //                      // Can't use wildcardE as results in conflicts
+         |       bins_keyword idAny/*bin_identifier*/ bins_orBraE '=' '{' range_list '}' iffE
+-                        { $$ = nullptr; BBUNSUP($<fl>4, "Unsupported: cover bin specification"); }
++                        { $$ = GRAMMARP->covDiscard($3, $6, $8); }
+         |       bins_keyword idAny/*bin_identifier*/ bins_orBraE '=' '{' range_list '}' yWITH__CUR '{' cgexpr '}' iffE
+-                        { $$ = nullptr; BBUNSUP($<fl>8, "Unsupported: cover bin 'with' specification"); }
++                        { $$ = GRAMMARP->covDiscard($3, $6, $10, $12); }
+         |       yWILDCARD bins_keyword idAny/*bin_identifier*/ bins_orBraE '=' '{' range_list '}' iffE
+-                        { $$ = nullptr; BBUNSUP($<fl>5, "Unsupported: cover bin 'wildcard' specification"); }
++                        { $$ = GRAMMARP->covDiscard($4, $7, $9); }
+         |       yWILDCARD bins_keyword idAny/*bin_identifier*/ bins_orBraE '=' '{' range_list '}' yWITH__CUR '{' cgexpr '}' iffE
+-                        { $$ = nullptr; BBUNSUP($<fl>9, "Unsupported: cover bin 'wildcard' 'with' specification"); }
++                        { $$ = GRAMMARP->covDiscard($4, $7, $11, $13); }
+         //
+         //                      // cgexpr part of trans_list
+         |       bins_keyword idAny/*bin_identifier*/ bins_orBraE '=' trans_list iffE
+-                        { $$ = nullptr; BBUNSUP($<fl>4, "Unsupported: cover bin trans list"); }
++                        { $$ = GRAMMARP->covDiscard($3, $5, $6); }
+         |       yWILDCARD bins_keyword idAny/*bin_identifier*/ bins_orBraE '=' trans_list iffE
+-                        { $$ = nullptr; BBUNSUP($<fl>1, "Unsupported: cover bin 'wildcard' trans list"); }
++                        { $$ = GRAMMARP->covDiscard($4, $6, $7); }
+         //
+         |       bins_keyword idAny/*bin_identifier*/ bins_orBraE '=' yDEFAULT iffE
+-                        { $$ = nullptr; BBUNSUP($<fl>5, "Unsupported: cover bin 'default'"); }
++                        { $$ = GRAMMARP->covDiscard($3, $6); }
+         |       bins_keyword idAny/*bin_identifier*/ bins_orBraE '=' yDEFAULT ySEQUENCE iffE
+-                        { $$ = nullptr; BBUNSUP($<fl>6, "Unsupported: cover bin 'default' 'sequence'"); }
++                        { $$ = GRAMMARP->covDiscard($3, $7); }
+         ;
+ 
+ bins_orBraE<nodep>:  // IEEE: part of bins_or_options:
+                 /* empty */                             { $$ = nullptr; }
+         |       '[' ']'                                 { $$ = nullptr; /*UNSUP*/ }
+-        |       '[' cgexpr ']'                          { $$ = nullptr; /*UNSUP*/ }
++        |       '[' cgexpr ']'                          { $$ = GRAMMARP->covDiscard($2); }
+         ;
+ 
+ bins_keyword<fl>:  // ==IEEE: bins_keyword
+@@ -6730,24 +6789,20 @@ trans_list<nodep>:  // ==IEEE: trans_list
+ trans_set<nodep>:  // ==IEEE: trans_set
+                 trans_range_list                        { $$ = $1; }
+         //                      // Note the { => } in the grammar, this is really a list
+-        |       trans_set yP_EQGT trans_range_list
+-                        { $$ = $1; BBUNSUP($<fl>2, "Unsupported: cover trans set '=>'"); }
++        |       trans_set yP_EQGT trans_range_list      { $$ = GRAMMARP->covDiscard($1, $3); }
+         ;
+ 
+ trans_range_list<nodep>:  // ==IEEE: trans_range_list
+                 trans_item                              { $$ = $1; }
+-        |       trans_item yP_BRASTAR cgexpr ']'
+-                        { $$ = nullptr; BBUNSUP($<fl>2, "Unsupported: cover '[*'"); }
++        |       trans_item yP_BRASTAR cgexpr ']'        { $$ = GRAMMARP->covDiscard($1, $3); }
+         |       trans_item yP_BRASTAR cgexpr ':' cgexpr ']'
+-                        { $$ = nullptr; BBUNSUP($<fl>2, "Unsupported: cover '[*'"); }
+-        |       trans_item yP_BRAMINUSGT cgexpr ']'
+-                        { $$ = nullptr; BBUNSUP($<fl>2, "Unsupported: cover '[->'"); }
++                        { $$ = GRAMMARP->covDiscard($1, $3, $5); }
++        |       trans_item yP_BRAMINUSGT cgexpr ']'     { $$ = GRAMMARP->covDiscard($1, $3); }
+         |       trans_item yP_BRAMINUSGT cgexpr ':' cgexpr ']'
+-                        { $$ = nullptr; BBUNSUP($<fl>2, "Unsupported: cover '[->'"); }
+-        |       trans_item yP_BRAEQ cgexpr ']'
+-                        { $$ = nullptr; BBUNSUP($<fl>2, "Unsupported: cover '[='"); }
++                        { $$ = GRAMMARP->covDiscard($1, $3, $5); }
++        |       trans_item yP_BRAEQ cgexpr ']'          { $$ = GRAMMARP->covDiscard($1, $3); }
+         |       trans_item yP_BRAEQ cgexpr ':' cgexpr ']'
+-                        { $$ = nullptr; BBUNSUP($<fl>2, "Unsupported: cover '[='"); }
++                        { $$ = GRAMMARP->covDiscard($1, $3, $5); }
+         ;
+ 
+ trans_item<nodep>:  // ==IEEE: range_list
+@@ -6762,9 +6817,9 @@ covergroup_range_list<nodep>:  // ==IEEE: covergroup_range_list
+ 
+ cover_cross<nodep>:  // ==IEEE: cover_cross
+                 id/*cover_point_identifier*/ ':' yCROSS list_of_cross_items iffE cross_body
+-                        { $$ = nullptr; BBUNSUP($<fl>3, "Unsupported: cross"); }
++                        { $$ = GRAMMARP->covDiscard($4, $5, $6); }
+         |       yCROSS list_of_cross_items iffE cross_body
+-                        { $$ = nullptr; BBUNSUP($<fl>1, "Unsupported: cross"); }
++                        { $$ = GRAMMARP->covDiscard($2, $3, $4); }
+         ;
+ 
+ list_of_cross_items<nodep>:  // ==IEEE: list_of_cross_items
+@@ -6805,26 +6860,21 @@ cross_body_item<nodep>:  // ==IEEE: cross_body_item
+         //                      // IEEE: bins_selection_or_option
+                 coverage_option                         { $$ = $1; }
+         //                      // IEEE: bins_selection
+-        |       function_declaration
+-                        { $$ = $1; BBUNSUP($1->fileline(), "Unsupported: coverage cross 'function' declaration"); }
++        |       function_declaration                    { $$ = $1; }
+         |       bins_keyword idAny/*new-bin_identifier*/ '=' select_expression iffE
+-                        { $$ = nullptr; BBUNSUP($1, "Unsupported: coverage cross bin"); }
++                        { $$ = GRAMMARP->covDiscard($4, $5); }
+         ;
+ 
+ select_expression<nodep>:  // ==IEEE: select_expression
+         //                      // IEEE: select_condition expanded here
+-                yBINSOF '(' bins_expression ')'
+-                        { $$ = nullptr; BBUNSUP($1, "Unsupported: coverage select expression 'binsof'"); }
+-        |       '!' yBINSOF '(' bins_expression ')'
+-                        { $$ = nullptr; BBUNSUP($1, "Unsupported: coverage select expression 'binsof'"); }
++                yBINSOF '(' bins_expression ')'         { $$ = GRAMMARP->covDiscard($3); }
++        |       '!' yBINSOF '(' bins_expression ')'     { $$ = GRAMMARP->covDiscard($4); }
+         |       yBINSOF '(' bins_expression ')' yINTERSECT '{' covergroup_range_list '}'
+-                        { $$ = nullptr; BBUNSUP($5, "Unsupported: coverage select expression 'intersect'"); }
++                        { $$ = GRAMMARP->covDiscard($3, $7); }
+         |       '!' yBINSOF '(' bins_expression ')' yINTERSECT '{' covergroup_range_list '}'    { }
+-                        { $$ = nullptr; BBUNSUP($5, "Unsupported: coverage select expression 'intersect'"); }
+-        |       yWITH__PAREN '(' cgexpr ')'
+-                        { $$ = nullptr; BBUNSUP($1, "Unsupported: coverage select expression with"); }
+-        |       '!' yWITH__PAREN '(' cgexpr ')'
+-                        { $$ = nullptr; BBUNSUP($1, "Unsupported: coverage select expression with"); }
++                        { $$ = GRAMMARP->covDiscard($4, $8); }
++        |       yWITH__PAREN '(' cgexpr ')'             { $$ = GRAMMARP->covDiscard($3); }
++        |       '!' yWITH__PAREN '(' cgexpr ')'         { $$ = GRAMMARP->covDiscard($4); }
+         //                      // IEEE-2012: Need clarification as to precedence
+         //UNSUP yWITH__PAREN '(' cgexpr ')' yMATCHES cgexpr    { }
+         //                      // IEEE-2012: Need clarification as to precedence
+@@ -6832,9 +6882,9 @@ select_expression<nodep>:  // ==IEEE: select_expression
+         //
+         |       '(' select_expression ')'                       { $$ = $2; }
+         |       select_expression yP_ANDAND select_expression
+-                        { $$ = nullptr; BBUNSUP($2, "Unsupported: coverage select expression '&&'"); }
++                        { $$ = GRAMMARP->covDiscard($1, $3); }
+         |       select_expression yP_OROR   select_expression
+-                        { $$ = nullptr; BBUNSUP($2, "Unsupported: coverage select expression '||'"); }
++                        { $$ = GRAMMARP->covDiscard($1, $3); }
+         //                      // IEEE-2012: cross_identifier
+         //                      // Part of covergroup_expression - generic identifier
+         //                      // IEEE-2012: Need clarification as to precedence
+@@ -6857,7 +6907,7 @@ coverage_eventE<nodep>:  // IEEE: [ coverage_event ]
+         |       clocking_event
+                         { $$ = nullptr; BBUNSUP($<fl>1, "Unsupported: coverage clocking event"); }
+         |       yWITH__ETC yFUNCTION idAny/*"sample"*/ '(' tf_port_listE ')'
+-                        { $$ = nullptr; BBUNSUP($<fl>1, "Unsupported: coverage 'with' 'function'"); }
++                        { $$ = new AstTask{$<fl>3, *$3, $5}; }
+         |       yP_ATAT '(' block_event_expression ')'
+                         { $$ = nullptr; BBUNSUP($<fl>1, "Unsupported: coverage '@@' events"); }
+         ;
+@@ -7299,8 +7349,9 @@ class_item<nodep>:                      // ==IEEE: class_item
+         |       class_declaration
+                         { $$ = nullptr; BBUNSUP($1, "Unsupported: class within class"); }
+         |       timeunits_declaration                   { $$ = $1; }
+-        |       covergroup_declaration
+-                        { $$ = nullptr; BBUNSUP($1, "Unsupported: covergroup within class"); }
++        //                      // Embedded covergroup: lowered to a nested stub class plus
++        //                      // its implicit instance; V3LinkParse hoists the class out.
++        |       covergroup_declaration                  { $$ = $1; }
+         //                      // local_parameter_declaration under parameter_declaration
+         |       parameter_declaration ';'               { $$ = $1; }
+         |       ';'                                     { $$ = nullptr; }

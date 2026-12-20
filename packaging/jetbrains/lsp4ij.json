@@ -1,0 +1,15 @@
+{
+  "servers": [
+    {
+      "id": "svstudio",
+      "name": "SystemVerilog Refactor",
+      "transport": "stdio",
+      "command": "SystemVerilogStudio-lsp",
+      "args": [],
+      "languages": [
+        { "documentSelector": { "language": "systemverilog" } }
+      ],
+      "fileExtensions": [".sv", ".svh"]
+    }
+  ]
+}

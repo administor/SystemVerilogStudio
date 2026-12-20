@@ -1,0 +1,71 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "SVStudio: Web IDE (browser)",
+      "type": "python",
+      "request": "launch",
+      "module": "svstudio.cli",
+      "args": ["web", "--port", "8765", "--root", "${workspaceFolder}/packaging/demo"],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "justMyCode": true,
+      "description": "启动 HTTP IDE 后端，浏览器打开 http://127.0.0.1:8765 。无需 pywebview。"
+    },
+    {
+      "name": "SVStudio: GUI (native, needs pywebview)",
+      "type": "python",
+      "request": "launch",
+      "module": "svstudio.cli",
+      "args": ["gui", "--port", "8765", "--root", "${workspaceFolder}/packaging/demo"],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "justMyCode": true,
+      "description": "原生窗口 GUI。需先装 pywebview（见 Tasks: Install pywebview），否则回退浏览器。"
+    },
+    {
+      "name": "SVStudio: LSP serve (TCP 2087)",
+      "type": "python",
+      "request": "launch",
+      "module": "svstudio.cli",
+      "args": ["serve", "--port", "2087"],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "justMyCode": true,
+      "description": "TCP 模式 LSP 服务，便于用外部 LSP 客户端联调。"
+    },
+    {
+      "name": "SVStudio: selftest",
+      "type": "python",
+      "request": "launch",
+      "module": "svstudio.cli",
+      "args": ["selftest", "--json"],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "justMyCode": true,
+      "description": "端到端自测（编译/仿真/重构）。注意：仿真类测试需要本地 Verilator/iVerilog。"
+    },
+    {
+      "name": "SVStudio: capabilities",
+      "type": "python",
+      "request": "launch",
+      "module": "svstudio.cli",
+      "args": ["capabilities"],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "justMyCode": true,
+      "description": "打印本机能力表（哪些后端/工具可用）。"
+    },
+    {
+      "name": "SVStudio: doctor",
+      "type": "python",
+      "request": "launch",
+      "module": "svstudio.cli",
+      "args": ["doctor"],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "justMyCode": true,
+      "description": "检查外部 EDA 工具（Verilator/iVerilog/GTKWave）是否可解析。"
+    }
+  ]
+}

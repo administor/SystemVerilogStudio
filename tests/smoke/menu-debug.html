@@ -1,0 +1,194 @@
+<!--
+  ============================================================================
+  SystemVerilogStudio
+  Copyright (c) 2026 Simon. All Rights Reserved By Simon.
+  Author: Simon
+  Version: 0.1.0
+  Developed: 2026-12
+  Contact: QQ 1470240938
+  License: Non-commercial use only. Commercial use requires permission.
+  Notice: Developed with the assistance of AI. Development is in progress.
+  ============================================================================
+-->
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head><meta charset="UTF-8"><title>Menu Debug</title>
+<link rel="stylesheet" href="../../svstudio/web/vendor/codicons/codicon.css" />
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html,body { height: 100%; background: #1e1e1e; color: #ccc; font-family: sans-serif; font-size: 13px; overflow: hidden; }
+#menubar { display: flex; align-items: center; height: 30px; background: #3c3c3c; border-bottom: 1px solid #2b2b2b; user-select: none; position: relative; z-index: 100; }
+.menu-container { display: flex; flex: 1; }
+.menu-btn { height: 30px; padding: 0 12px; background: none; border: none; color: #ccc; font-size: 13px; cursor: pointer; font-family: inherit; white-space: nowrap; }
+.menu-btn:hover { background: #094771; }
+.menu-btn.active { background: #094771; border-bottom: 2px solid #007fd4; color: #fff; }
+.menu-title-right { padding: 0 12px; color: #888; font-size: 12px; white-space: nowrap; }
+.menu-dropdowns { position: relative; z-index: 101; }
+.menu-dropdown { position: absolute; top: 0; left: 0; background: #252526; border: 1px solid #3c3c3c; box-shadow: 0 4px 12px rgba(0,0,0,0.4); min-width: 260px; padding: 4px 0; z-index: 150; }
+.menu-dropdown.hidden { display: none; }
+.menu-item { display: flex; align-items: center; padding: 4px 24px 4px 16px; color: #ccc; font-size: 13px; cursor: pointer; position: relative; }
+.menu-item:hover { background: #094771; color: #fff; }
+.menu-item .shortcut { color: #888; margin-left: auto; font-size: 11px; padding-left: 24px; }
+.menu-separator { height: 1px; background: #3c3c3c; margin: 4px 8px; }
+
+#debug { padding: 20px; color: #888; font-family: monospace; white-space: pre; }
+#workbench { flex: 1; display: flex; min-height: 0; height: calc(100vh - 30px - 22px); }
+#statusbar { height: 22px; background: #007acc; display: flex; align-items: center; padding: 0 10px; font-size: 12px; color: #fff; }
+</style>
+</head>
+<body>
+
+<nav id="menubar">
+  <div class="menu-container" id="menuContainer">
+    <button class="menu-btn" data-menu="file">File</button>
+    <button class="menu-btn" data-menu="edit">Edit</button>
+    <button class="menu-btn" data-menu="help">Help</button>
+  </div>
+  <span class="menu-title-right">SystemVerilogStudio</span>
+</nav>
+<div id="menuDropdowns" class="menu-dropdowns"></div>
+
+<div id="workbench">
+  <div id="debug">Click a menu button above...
+
+Test steps:
+  1. Click "File" → should see dropdown
+  2. Click "打开文件" → should show alert
+  3. Click outside the menu → should close dropdown</div>
+</div>
+<div id="statusbar"><span id="statusText">就绪</span></div>
+
+<script>
+"use strict";
+const $ = (s) => document.querySelector(s);
+const $$ = (s) => Array.from(document.querySelectorAll(s));
+
+const MENUS = {
+  file: [
+    { label: '打开文件', shortcut: 'Ctrl+O', action: 'openFile' },
+    { label: '打开文件夹', shortcut: 'Ctrl+K O', action: 'openFolder' },
+    { sep: true },
+    { label: '保存', shortcut: 'Ctrl+S', action: 'save' },
+    { sep: true },
+    { label: '退出', shortcut: 'Alt+F4', action: 'exitApp' },
+  ],
+  edit: [
+    { label: '撤销', shortcut: 'Ctrl+Z', action: 'undo' },
+    { label: '重做', shortcut: 'Ctrl+Shift+Z', action: 'redo' },
+  ],
+  help: [
+    { label: '关于 SystemVerilogStudio', action: 'about' },
+    { label: '检查更新', action: 'checkUpdate' },
+  ],
+};
+
+let _activeMenu = null;
+
+function status(msg) {
+  const el = document.getElementById('statusText');
+  if (el) el.textContent = msg;
+}
+
+function showComingSoon(msg) {
+  alert('功能开发中: ' + msg);
+}
+
+function renderMenuBar() {
+  var container = $('#menuDropdowns');
+  if (!container) { status('ERROR: #menuDropdowns not found!'); return; }
+  container.innerHTML = '';
+  Object.keys(MENUS).forEach(function(key) {
+    var div = document.createElement('div');
+    div.className = 'menu-dropdown hidden';
+    div.id = 'menu-' + key;
+    renderMenuItems(MENUS[key], div);
+    container.appendChild(div);
+  });
+  var btns = $$('#menubar .menu-btn');
+  status('Found ' + btns.length + ' menu buttons');
+  btns.forEach(function(btn) {
+    btn.onclick = function(e) {
+      e.stopPropagation();
+      status('Clicked: ' + btn.dataset.menu);
+      toggleMenu(btn.dataset.menu);
+    };
+  });
+}
+
+function renderMenuItems(items, parent) {
+  items.forEach(function(item) {
+    if (item.sep) {
+      var sep = document.createElement('div');
+      sep.className = 'menu-separator';
+      parent.appendChild(sep);
+      return;
+    }
+    var el = document.createElement('div');
+    el.className = 'menu-item';
+    if (item.disabled) el.classList.add('disabled');
+    var label = document.createElement('span');
+    label.textContent = item.label;
+    el.appendChild(label);
+    if (item.shortcut) {
+      var sc = document.createElement('span');
+      sc.className = 'shortcut';
+      sc.textContent = item.shortcut;
+      el.appendChild(sc);
+    }
+    el.onclick = function(e) {
+      e.stopPropagation();
+      if (item.disabled) return;
+      closeAllMenus();
+      if (typeof item.action === 'function') item.action();
+      else if (typeof item.action === 'string') handleMenuAction(item.action);
+    };
+    parent.appendChild(el);
+  });
+}
+
+function toggleMenu(name) {
+  closeAllMenus();
+  var dd = $('#menu-' + name);
+  if (!dd) { status('toggleMenu: #menu-' + name + ' NOT FOUND'); return; }
+  status('toggleMenu: removing hidden class from #menu-' + name + ' (children: ' + dd.children.length + ')');
+  dd.classList.remove('hidden');
+  _activeMenu = name;
+  var btn = $('[data-menu="' + name + '"]');
+  if (btn) btn.classList.add('active');
+  if (btn) {
+    var r = btn.getBoundingClientRect();
+    dd.style.top = '30px';
+    dd.style.left = r.left + 'px';
+    status('Dropdown positioned at top=30px left=' + r.left + 'px');
+  }
+}
+
+function closeAllMenus() {
+  $$('.menu-dropdown').forEach(function(d) { d.classList.add('hidden'); });
+  $$('.menu-btn').forEach(function(b) { b.classList.remove('active'); });
+  _activeMenu = null;
+}
+
+function handleMenuAction(action) {
+  status('Action: ' + action);
+  switch (action) {
+    case 'openFile': alert('打开文件'); break;
+    case 'openFolder': alert('打开文件夹'); break;
+    case 'save': alert('保存'); break;
+    case 'exitApp': alert('退出'); break;
+    default: showComingSoon(action);
+  }
+}
+
+document.addEventListener('DOMContentLoaded', function() {
+  status('DOM ready, calling renderMenuBar()...');
+  renderMenuBar();
+  document.addEventListener('click', function(e) {
+    if (!e.target.closest('#menubar') && !e.target.closest('.menu-dropdown')) {
+      closeAllMenus();
+    }
+  });
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,49 @@
+{
+  "meta": {
+    "total_lines": 1031565,
+    "files": 50,
+    "backend": "treesitter",
+    "machine": "win32",
+    "date": "2026-07-22T13:31:26Z",
+    "python": "3.13.13"
+  },
+  "measurements": [
+    {
+      "name": "parse",
+      "files": 50,
+      "lines": 1031565,
+      "seconds": 20.3458,
+      "ms_per_kloc": 19.723,
+      "sla_ms_per_kloc": 25.0,
+      "status": "PASS"
+    },
+    {
+      "name": "metrics(list_definitions)",
+      "files": 50,
+      "lines": 1031565,
+      "seconds": 47.8566,
+      "ms_per_kloc": 46.392,
+      "sla_ms_per_kloc": 50.0,
+      "status": "PASS"
+    },
+    {
+      "name": "index(SymbolIndex)",
+      "files": 50,
+      "lines": 1031565,
+      "seconds": 54.9787,
+      "ms_per_kloc": 53.296,
+      "sla_ms_per_kloc": 70.0,
+      "status": "PASS"
+    },
+    {
+      "name": "search(cross-file grep)",
+      "files": 50,
+      "lines": 1031565,
+      "seconds": 0.0198,
+      "ms_per_kloc": 0.019,
+      "sla_ms_per_kloc": 0.5,
+      "status": "PASS"
+    }
+  ],
+  "sla_breaches": []
+}

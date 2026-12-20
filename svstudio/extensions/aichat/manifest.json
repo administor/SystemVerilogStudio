@@ -1,0 +1,16 @@
+{
+  "id": "svstudio.aichat",
+  "name": "AI Chat",
+  "version": "0.1.0",
+  "engines": { "core": ">=0.1.0" },
+  "main": "__init__.py",
+  "activationEvents": ["onCommand:svstudio.aichat.open"],
+  "contributes": {
+    "commands": [
+      { "id": "svstudio.aichat.open", "title": "AI Chat: Open" }
+    ],
+    "views": [
+      { "id": "svstudio.aichat.panel", "title": "AI Chat" }
+    ]
+  }
+}

@@ -1,0 +1,433 @@
+[
+  {
+    "action": "openFile",
+    "menu": "文件 > 打开文件",
+    "status": "no-visible-reaction",
+    "status_text": "",
+    "dialog": "",
+    "changed": []
+  },
+  {
+    "action": "openProject",
+    "menu": "文件 > 打开项目",
+    "status": "ok",
+    "status_text": "",
+    "dialog": "",
+    "changed": [
+      "domLen"
+    ]
+  },
+  {
+    "action": "save",
+    "menu": "文件 > 保存",
+    "status": "ok",
+    "status_text": "",
+    "dialog": "",
+    "changed": [
+      "domLen"
+    ]
+  },
+  {
+    "action": "saveAll",
+    "menu": "文件 > 保存全部",
+    "status": "ok",
+    "status_text": "",
+    "dialog": "",
+    "changed": [
+      "domLen"
+    ]
+  },
+  {
+    "action": "saveProjectAs",
+    "menu": "文件 > 另存项目为",
+    "status": "ok",
+    "status_text": "",
+    "dialog": "",
+    "changed": [
+      "domLen"
+    ]
+  },
+  {
+    "action": "closeFolder",
+    "menu": "文件 > 关闭文件夹",
+    "status": "skipped (destructive)"
+  },
+  {
+    "action": "closeProject",
+    "menu": "文件 > 关闭项目",
+    "status": "skipped (destructive)"
+  },
+  {
+    "action": "exitApp",
+    "menu": "文件 > 退出",
+    "status": "skipped (destructive)"
+  },
+  {
+    "action": "toggleSidebar",
+    "menu": "视图 > 资源管理器",
+    "status": "ok",
+    "status_text": "",
+    "dialog": "",
+    "changed": [
+      "domLen"
+    ]
+  },
+  {
+    "action": "togglePanel",
+    "menu": "视图 > 底部面板",
+    "status": "ok",
+    "status_text": "",
+    "dialog": "",
+    "changed": [
+      "panel",
+      "panelLen",
+      "domLen"
+    ]
+  },
+  {
+    "action": "formatDocument",
+    "menu": "编辑 > 格式化文档",
+    "status": "ok",
+    "status_text": "",
+    "dialog": "",
+    "changed": [
+      "domLen"
+    ]
+  },
+  {
+    "action": "autorun",
+    "menu": "运行 > Autorun",
+    "status": "ok",
+    "status_text": "",
+    "dialog": "工具检查 已检测到的工具：iverilog, vlog 未安装的工具：verilator, vcs, xrun 请安装所需工具后重试。 确定",
+    "changed": [
+      "dialog",
+      "domLen"
+    ]
+  },
+  {
+    "action": "runCompile",
+    "menu": "运行 > 编译",
+    "status": "ok",
+    "status_text": "",
+    "dialog": "",
+    "changed": [
+      "panelLen",
+      "domLen"
+    ]
+  },
+  {
+    "action": "runSimulate",
+    "menu": "运行 > 仿真",
+    "status": "ok",
+    "status_text": "",
+    "dialog": "",
+    "changed": [
+      "panelLen",
+      "domLen"
+    ]
+  },
+  {
+    "action": "runStop",
+    "menu": "运行 > 停止",
+    "status": "ok",
+    "status_text": "",
+    "dialog": "",
+    "changed": [
+      "domLen"
+    ]
+  },
+  {
+    "action": "runLint",
+    "menu": "运行 > 静态检查",
+    "status": "ok",
+    "status_text": "",
+    "dialog": "",
+    "changed": [
+      "panel",
+      "panelLen",
+      "domLen"
+    ]
+  },
+  {
+    "action": "debugWaveform",
+    "menu": "运行 > 调试 > 波形调试",
+    "status": "ok",
+    "status_text": "",
+    "dialog": "",
+    "changed": [
+      "domLen"
+    ]
+  },
+  {
+    "action": "debugDist",
+    "menu": "运行 > 调试 > 分布调试",
+    "status": "ok",
+    "status_text": "",
+    "dialog": "",
+    "changed": [
+      "domLen"
+    ]
+  },
+  {
+    "action": "debugBreakpoints",
+    "menu": "运行 > 调试 > 断点管理",
+    "status": "ok",
+    "status_text": "",
+    "dialog": "",
+    "changed": [
+      "domLen"
+    ]
+  },
+  {
+    "action": "debugConfig",
+    "menu": "运行 > 调试 > 调试配置",
+    "status": "ok",
+    "status_text": "",
+    "dialog": "调试配置 调试配置将在后续版本中支持。 确定",
+    "changed": [
+      "dialog",
+      "domLen"
+    ]
+  },
+  {
+    "action": "runConfigSimulator",
+    "menu": "运行 > 配置 > 仿真器选择",
+    "status": "ok",
+    "status_text": "",
+    "dialog": "仿真器选择 活动仿真器 Verilator (可用) Icarus Verilog (可用) Icarus Verilog (UVM-bridge) (可用) Questa/ModelSim (可用) Project Makefile Ru",
+    "changed": [
+      "dialog",
+      "domLen"
+    ]
+  },
+  {
+    "action": "runConfigFilelist",
+    "menu": "运行 > 配置 > Filelist",
+    "status": "ok",
+    "status_text": "",
+    "dialog": "Filelist 配置 参与编译/仿真的文件（每行一个相对路径） 留空则使用整个项目源文件。 取消保存",
+    "changed": [
+      "dialog",
+      "domLen"
+    ]
+  },
+  {
+    "action": "runConfigParams",
+    "menu": "运行 > 配置 > 仿真参数",
+    "status": "ok",
+    "status_text": "",
+    "dialog": "仿真参数 语言标准 (iverilog -g) 2001 2005 2009 2012 顶层模块 top 取消保存",
+    "changed": [
+      "dialog",
+      "domLen"
+    ]
+  },
+  {
+    "action": "runConfigSave",
+    "menu": "运行 > 配置 > 保存配置",
+    "status": "ok",
+    "status_text": "",
+    "dialog": "",
+    "changed": [
+      "domLen"
+    ]
+  },
+  {
+    "action": "regressRun",
+    "menu": "回归 > 运行回归",
+    "status": "skipped (destructive)"
+  },
+  {
+    "action": "regressStop",
+    "menu": "回归 > 停止回归",
+    "status": "ok",
+    "status_text": "",
+    "dialog": "",
+    "changed": [
+      "domLen"
+    ]
+  },
+  {
+    "action": "regressModeLocal",
+    "menu": "回归 > 回归方式 > 本机",
+    "status": "ok",
+    "status_text": "",
+    "dialog": "",
+    "changed": [
+      "domLen"
+    ]
+  },
+  {
+    "action": "regressModeCluster",
+    "menu": "回归 > 回归方式 > 集群",
+    "status": "ok",
+    "status_text": "",
+    "dialog": "",
+    "changed": [
+      "domLen"
+    ]
+  },
+  {
+    "action": "regressConfigList",
+    "menu": "回归 > 回归配置 > 回归列表",
+    "status": "ok",
+    "status_text": "",
+    "dialog": "回归列表 regress.list 路径（相对项目根） 列表内容（每行：top_module tb.sv） 取消保存",
+    "changed": [
+      "dialog",
+      "domLen"
+    ]
+  },
+  {
+    "action": "regressConfigTimeout",
+    "menu": "回归 > 回归配置 > 超时设置",
+    "status": "ok",
+    "status_text": "",
+    "dialog": "超时设置 每个测试用例的超时时间（秒，留空=不限制） 取消保存",
+    "changed": [
+      "dialog",
+      "domLen"
+    ]
+  },
+  {
+    "action": "regressConfigJobs",
+    "menu": "回归 > 回归配置 > 并发数",
+    "status": "ok",
+    "status_text": "",
+    "dialog": "并发数 回归并发数（同时运行的测试用例数） 取消保存",
+    "changed": [
+      "dialog",
+      "domLen"
+    ]
+  },
+  {
+    "action": "regressConfigSave",
+    "menu": "回归 > 回归配置 > 保存配置",
+    "status": "ok",
+    "status_text": "",
+    "dialog": "",
+    "changed": [
+      "domLen"
+    ]
+  },
+  {
+    "action": "regressReport",
+    "menu": "回归 > 查看报告",
+    "status": "ok",
+    "status_text": "",
+    "dialog": "回归报告 无法打开回归报告: Unexpected token '<', \"<!doctype \"... is not valid JSON 请先运行「运行回归」生成报告。 确定",
+    "changed": [
+      "dialog",
+      "domLen"
+    ]
+  },
+  {
+    "action": "regressGate",
+    "menu": "回归 > 设置门禁",
+    "status": "ok",
+    "status_text": "",
+    "dialog": "设置回归门禁 通过率门禁（0~1，例如 1.0 表示全部通过） 低于该通过率时，回归报告标记为门禁不通过。 取消保存",
+    "changed": [
+      "dialog",
+      "domLen"
+    ]
+  },
+  {
+    "action": "gitShowChanges",
+    "menu": "Git > 查看更改",
+    "status": "ok",
+    "status_text": "",
+    "dialog": "",
+    "changed": [
+      "panelLen",
+      "domLen"
+    ]
+  },
+  {
+    "action": "gitCommit",
+    "menu": "Git > 提交",
+    "status": "ok",
+    "status_text": "",
+    "dialog": "Git 提交 提交信息（仅提交已暂存更改） 仅提交已 git add 的文件，不会自动暂存未跟踪文件。 取消提交",
+    "changed": [
+      "dialog",
+      "domLen"
+    ]
+  },
+  {
+    "action": "gitPushPull",
+    "menu": "Git > 推送/拉取",
+    "status": "ok",
+    "status_text": "",
+    "dialog": "",
+    "changed": [
+      "domLen"
+    ]
+  },
+  {
+    "action": "gitBranch",
+    "menu": "Git > 分支管理",
+    "status": "ok",
+    "status_text": "",
+    "dialog": "Git 分支管理 点击分支切换 ○ feature/alu-opt ● master (当前) 新建分支 新建 关闭",
+    "changed": [
+      "dialog",
+      "domLen"
+    ]
+  },
+  {
+    "action": "openAIChat",
+    "menu": "AI > 打开 AI 聊天",
+    "status": "ok",
+    "status_text": "",
+    "dialog": "",
+    "changed": [
+      "panelLen",
+      "domLen"
+    ]
+  },
+  {
+    "action": "syncCloud",
+    "menu": "设置 > 同步云端",
+    "status": "ok",
+    "status_text": "",
+    "dialog": "",
+    "changed": [
+      "domLen"
+    ]
+  },
+  {
+    "action": "showShortcuts",
+    "menu": "帮助 > 快捷键参考",
+    "status": "ok",
+    "status_text": "",
+    "dialog": "快捷键参考 Ctrl+O 打开文件 Ctrl+K Ctrl+O 打开文件夹 Ctrl+S 保存 Ctrl+Alt+S 保存全部 Ctrl+Z 撤销 Ctrl+Shift+Z 重做 Ctrl+F 查找 Ctrl+H 替换 Ctrl+Shift",
+    "changed": [
+      "dialog",
+      "domLen"
+    ]
+  },
+  {
+    "action": "showAbout",
+    "menu": "帮助 > 关于 SV Studio",
+    "status": "ok",
+    "status_text": "",
+    "dialog": "关于 SV Studio SV Studio v0.1.0 Verilog / SystemVerilog 全栈开发环境 编辑 · 编译 · 仿真 · 静态检查 · 回归 · 波形 · 重构 · Git 基于 svstudio 引擎，适配器",
+    "changed": [
+      "dialog",
+      "domLen"
+    ]
+  },
+  {
+    "action": "checkUpdate",
+    "menu": "帮助 > 检查更新",
+    "status": "ok",
+    "status_text": "",
+    "dialog": "检查更新 当前版本：0.1.0 SV Studio v0.1.0 已是最新版本。 更新日志： - 菜单栏全功能支持 - Welcome 页 + 最近项目 - AI Chat 助手 - Debug Console 确定",
+    "changed": [
+      "dialog",
+      "domLen"
+    ]
+  }
+]

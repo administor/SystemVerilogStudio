@@ -1,0 +1,126 @@
+<!--
+  ============================================================================
+  SystemVerilogStudio
+  Copyright (c) 2026 Simon. All Rights Reserved By Simon.
+  Author: Simon
+  Version: 0.1.0
+  Developed: 2026-12
+  Contact: QQ 1470240938
+  License: Non-commercial use only. Commercial use requires permission.
+  Notice: Developed with the assistance of AI. Development is in progress.
+  ============================================================================
+-->
+<svg viewBox="0 0 680 600" width="100%" xmlns="http://www.w3.org/2000/svg" role="img">
+  <title>云端协同重构平台 — 容器级架构</title>
+  <desc>客户端层、API 网关、应用服务层（含复用的无状态 Refactoring Core）、数据平面（对象存储/元数据库/事件存储/事件总线）的分层与依赖关系。</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M2 1L8 5L2 9" fill="none" stroke="#5f6368" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+  </defs>
+
+  <text x="340" y="26" text-anchor="middle" font-family="sans-serif" font-size="14" font-weight="500" fill="#26215C">云端协同重构平台 · 容器级架构 (C4 L2)</text>
+
+  <!-- clients -->
+  <rect x="24" y="52" width="190" height="48" rx="8" fill="#F1EFE8" stroke="#5F5E5A" stroke-width="0.5"/>
+  <text x="119" y="78" text-anchor="middle" font-family="sans-serif" font-size="13" fill="#444441">浏览器 Cloud Studio</text>
+
+  <rect x="245" y="52" width="190" height="48" rx="8" fill="#F1EFE8" stroke="#5F5E5A" stroke-width="0.5"/>
+  <text x="340" y="78" text-anchor="middle" font-family="sans-serif" font-size="13" fill="#444441">本地导入代理 (CLI)</text>
+
+  <rect x="466" y="52" width="190" height="48" rx="8" fill="#F1EFE8" stroke="#5F5E5A" stroke-width="0.5"/>
+  <text x="561" y="78" text-anchor="middle" font-family="sans-serif" font-size="13" fill="#444441">VSCode / JetBrains 插件</text>
+
+  <!-- gateway -->
+  <rect x="230" y="138" width="220" height="46" rx="8" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/>
+  <text x="340" y="166" text-anchor="middle" font-family="sans-serif" font-size="13" font-weight="500" fill="#0C447C">API 网关 / BFF</text>
+
+  <!-- service band label -->
+  <text x="40" y="206" font-family="sans-serif" font-size="12" fill="#5F5E5A">应用服务层</text>
+
+  <!-- services row 1 -->
+  <rect x="24" y="214" width="150" height="56" rx="8" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/>
+  <text x="99" y="242" text-anchor="middle" font-family="sans-serif" font-size="12.5" fill="#0C447C">Identity</text>
+  <text x="99" y="259" text-anchor="middle" font-family="sans-serif" font-size="12" fill="#185FA5">租户与鉴权</text>
+
+  <rect x="190" y="214" width="120" height="56" rx="8" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/>
+  <text x="250" y="242" text-anchor="middle" font-family="sans-serif" font-size="12.5" fill="#0C447C">Project</text>
+  <text x="250" y="259" text-anchor="middle" font-family="sans-serif" font-size="12" fill="#185FA5">工程与导入</text>
+
+  <rect x="326" y="214" width="140" height="56" rx="8" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/>
+  <text x="396" y="242" text-anchor="middle" font-family="sans-serif" font-size="12.5" fill="#0C447C">VCS Gateway</text>
+  <text x="396" y="259" text-anchor="middle" font-family="sans-serif" font-size="12" fill="#185FA5">Git / SVN 双库</text>
+
+  <rect x="482" y="214" width="150" height="56" rx="8" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/>
+  <text x="557" y="242" text-anchor="middle" font-family="sans-serif" font-size="12.5" fill="#0C447C">Collaboration</text>
+  <text x="557" y="259" text-anchor="middle" font-family="sans-serif" font-size="12" fill="#185FA5">分支 / 合并 / 冲突</text>
+
+  <!-- services row 2 -->
+  <rect x="24" y="292" width="160" height="56" rx="8" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/>
+  <text x="104" y="320" text-anchor="middle" font-family="sans-serif" font-size="12.5" fill="#0C447C">Audit / History</text>
+  <text x="104" y="337" text-anchor="middle" font-family="sans-serif" font-size="12" fill="#185FA5">事件溯源审计</text>
+
+  <rect x="200" y="292" width="130" height="56" rx="8" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/>
+  <text x="265" y="320" text-anchor="middle" font-family="sans-serif" font-size="12.5" fill="#0C447C">Simulation</text>
+  <text x="265" y="337" text-anchor="middle" font-family="sans-serif" font-size="12" fill="#185FA5">云端仿真</text>
+
+  <rect x="346" y="292" width="130" height="56" rx="8" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/>
+  <text x="411" y="320" text-anchor="middle" font-family="sans-serif" font-size="12.5" fill="#0C447C">Regression</text>
+  <text x="411" y="337" text-anchor="middle" font-family="sans-serif" font-size="12" fill="#185FA5">回归用例</text>
+
+  <rect x="492" y="292" width="140" height="56" rx="8" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/>
+  <text x="562" y="320" text-anchor="middle" font-family="sans-serif" font-size="12.5" fill="#0C447C">Export</text>
+  <text x="562" y="337" text-anchor="middle" font-family="sans-serif" font-size="12" fill="#185FA5">多格式导出</text>
+
+  <!-- core (foundation) -->
+  <rect x="170" y="376" width="340" height="58" rx="8" fill="#EEEDFE" stroke="#534AB7" stroke-width="1"/>
+  <text x="340" y="402" text-anchor="middle" font-family="sans-serif" font-size="13" font-weight="500" fill="#26215C">Refactoring Core（复用，无状态）</text>
+  <text x="340" y="420" text-anchor="middle" font-family="sans-serif" font-size="11.5" fill="#534AB7">engine · analysis · graph · recommend · refactor(apply=False)</text>
+
+  <!-- data plane label -->
+  <text x="40" y="470" font-family="sans-serif" font-size="12" fill="#5F5E5A">数据平面</text>
+
+  <rect x="24" y="478" width="150" height="56" rx="8" fill="#EAF3DE" stroke="#3B6D11" stroke-width="0.5"/>
+  <text x="99" y="506" text-anchor="middle" font-family="sans-serif" font-size="12.5" fill="#27500A">Object Storage</text>
+  <text x="99" y="523" text-anchor="middle" font-family="sans-serif" font-size="12" fill="#3B6D11">S3 工程/产物</text>
+
+  <rect x="190" y="478" width="140" height="56" rx="8" fill="#EAF3DE" stroke="#3B6D11" stroke-width="0.5"/>
+  <text x="260" y="506" text-anchor="middle" font-family="sans-serif" font-size="12.5" fill="#27500A">Metadata DB</text>
+  <text x="260" y="523" text-anchor="middle" font-family="sans-serif" font-size="12" fill="#3B6D11">PG 元信息</text>
+
+  <rect x="346" y="478" width="140" height="56" rx="8" fill="#EAF3DE" stroke="#3B6D11" stroke-width="0.5"/>
+  <text x="416" y="506" text-anchor="middle" font-family="sans-serif" font-size="12.5" fill="#27500A">Event Store</text>
+  <text x="416" y="523" text-anchor="middle" font-family="sans-serif" font-size="12" fill="#3B6D11">追加写日志</text>
+
+  <rect x="502" y="478" width="150" height="56" rx="8" fill="#FAEEDA" stroke="#854F0B" stroke-width="0.5"/>
+  <text x="577" y="506" text-anchor="middle" font-family="sans-serif" font-size="12.5" fill="#633806">Event Bus</text>
+  <text x="577" y="523" text-anchor="middle" font-family="sans-serif" font-size="12" fill="#854F0B">Kafka / NATS</text>
+
+  <!-- arrows -->
+  <line x1="340" y1="100" x2="340" y2="136" stroke="#5f6368" stroke-width="1" marker-end="url(#arrow)"/>
+  <line x1="340" y1="184" x2="340" y2="212" stroke="#5f6368" stroke-width="1" marker-end="url(#arrow)"/>
+  <line x1="340" y1="350" x2="340" y2="374" stroke="#5f6368" stroke-width="1" marker-end="url(#arrow)"/>
+  <text x="348" y="366" font-family="sans-serif" font-size="11" fill="#534AB7">被调用（无状态）</text>
+
+  <line x1="184" y1="320" x2="500" y2="484" stroke="#5f6368" stroke-width="1" marker-end="url(#arrow)"/>
+  <text x="300" y="430" font-family="sans-serif" font-size="11" fill="#5f6368">emit 事件</text>
+
+  <line x1="502" y1="506" x2="488" y2="506" stroke="#5f6368" stroke-width="1" marker-end="url(#arrow)"/>
+  <text x="430" y="498" font-family="sans-serif" font-size="11" fill="#5f6368">append</text>
+
+  <line x1="326" y1="242" x2="180" y2="478" stroke="#5f6368" stroke-width="1" stroke-dasharray="4 3" marker-end="url(#arrow)"/>
+  <text x="210" y="370" font-family="sans-serif" font-size="11" fill="#5f6368">缓存工作副本</text>
+
+  <line x1="170" y1="434" x2="120" y2="478" stroke="#5f6368" stroke-width="1" stroke-dasharray="4 3" marker-end="url(#arrow)"/>
+  <text x="60" y="464" font-family="sans-serif" font-size="11" fill="#5f6368">读写快照</text>
+
+  <!-- legend -->
+  <rect x="24" y="556" width="14" height="14" rx="3" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/>
+  <text x="44" y="567" font-family="sans-serif" font-size="11" fill="#444441">服务</text>
+  <rect x="110" y="556" width="14" height="14" rx="3" fill="#EEEDFE" stroke="#534AB7" stroke-width="0.5"/>
+  <text x="130" y="567" font-family="sans-serif" font-size="11" fill="#444441">复用核心</text>
+  <rect x="210" y="556" width="14" height="14" rx="3" fill="#EAF3DE" stroke="#3B6D11" stroke-width="0.5"/>
+  <text x="230" y="567" font-family="sans-serif" font-size="11" fill="#444441">数据存储</text>
+  <rect x="320" y="556" width="14" height="14" rx="3" fill="#FAEEDA" stroke="#854F0B" stroke-width="0.5"/>
+  <text x="340" y="567" font-family="sans-serif" font-size="11" fill="#444441">事件总线</text>
+</svg>
