@@ -19,14 +19,18 @@ from typing import Dict, List, Optional, Tuple
 
 from .engine import SVEngine, RenameResult
 from .history import HistoryStore
-from .util import collect_sv_files, read_text, write_text
+from .util import collect_sv_files, norm_path, read_text, write_text
 
 
 class Project:
     def __init__(self, root: str, files: List[str]):
         self.root = root
         self.files = files
-        self.texts: Dict[str, str] = {f: read_text(f) for f in files}
+        # Key texts by the same canonical path the engine uses (norm_path):
+        # engine.rename/extract_* all call norm_path on the incoming file, so
+        # un-normalised keys here (e.g. upper-case drive letter on Windows)
+        # caused KeyError on extract_port. Keep one canonical spelling.
+        self.texts: Dict[str, str] = {norm_path(f): read_text(f) for f in files}
 
     def relative(self, path: str) -> str:
         return os.path.relpath(path, self.root)

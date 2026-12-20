@@ -138,8 +138,11 @@ def test_frontend_has_real_extract_entries_and_no_placeholder_alert():
     assert "/api/extract_module" in app and "/api/extract_port" in app
     for gone in ("功能开发中", "将在后续版本中支持", "需要集群环境", "进入调试模式后可用"):
         assert gone not in app, "placeholder remains: " + gone
-    # Every declared menu action must have a handler case.
+    # Every declared MENU action must have a handler case. Only match action
+    # keys inside menu-item objects (``{ label: ..., action: 'xxx' }``); API
+    # request bodies like apiPost('/api/git_branch', { action: 'create' })
+    # are backend verbs, not UI dispatch actions, and have no case handler.
     import re
-    acts = set(re.findall(r"action:\s*['\"]([A-Za-z0-9_]+)['\"]", app))
+    acts = set(re.findall(r"\{\s*label:[^\n{}]*?action:\s*['\"]([A-Za-z0-9_]+)['\"]", app))
     cases = set(re.findall(r"case\s*['\"]([A-Za-z0-9_]+)['\"]", app))
-    assert acts - cases == set(), "actions without handler: " + str(acts - cases)
+    assert acts - cases == set(), "menu actions without handler: " + str(acts - cases)

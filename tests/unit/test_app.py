@@ -49,14 +49,16 @@ def test_configure_and_register_adapters():
     wave = app.active_adapter(ToolKind.WAVEFORM)
     assert wave is not None
     assert wave.name == "gtkwave"
-    # Simulator is configured for "iverilog", which is now a real, registered
-    # adapter -> resolves to it (no longer None). Linter/Formatter are
-    # configured active ("verible") in adapters/tools.toml, so they resolve to
-    # their adapters too (registered even if the binary is absent; availability
-    # is checked at call time). No capability crashes the IDE either way.
+    # Simulator default is whatever tools.toml marks active (currently
+    # "verilator"); assert the resolved adapter matches the configuration
+    # rather than hardcoding a name, so switching the default stays a
+    # one-line config change. Linter/Formatter are configured active
+    # ("verible") in adapters/tools.toml, so they resolve to their adapters
+    # too (registered even if the binary is absent; availability is checked
+    # at call time). No capability crashes the IDE either way.
     sim = app.active_adapter(ToolKind.SIMULATOR)
     assert sim is not None
-    assert sim.name == "iverilog"
+    assert sim.name == app._tools_cfg["simulator"]["active"]
     lint = app.active_adapter(ToolKind.LINTER)
     assert lint is not None and lint.name == "verible"
     fmt = app.active_adapter(ToolKind.FORMATTER)
@@ -65,7 +67,7 @@ def test_configure_and_register_adapters():
     summary = app.adapter_summary()
     assert summary["editor"] == "normal"
     assert summary["waveform"] == "gtkwave"
-    assert summary["simulator"] == "iverilog"
+    assert summary["simulator"] == app._tools_cfg["simulator"]["active"]
 
 
 def test_register_adapters_handles_missing_toml():
@@ -165,8 +167,9 @@ def test_build_suite_injects_resolved_adapters():
     # The simulator adapter StudioApp resolved from tools.toml is the exact
     # instance the suite uses -- no second discovery, no binary-path drift.
     assert s._injected.get(ToolKind.SIMULATOR) is app.active_adapter(ToolKind.SIMULATOR)
-    # tools.toml "active" simulator becomes the baseline pin.
-    assert app.suite().active_simulator() == "iverilog"
+    # tools.toml "active" simulator becomes the baseline pin (currently
+    # "verilator"); read it from config so a default switch needs no test edit.
+    assert app.suite().active_simulator() == app._tools_cfg["simulator"]["active"]
 
 
 def test_load_project_shares_suite_with_webapp():

@@ -66,10 +66,21 @@ def test_rename_flow(page, studio_server):
     page.wait_for_selector("#editor:not(.hidden), #editorHost #editor", timeout=10000)
     page.wait_for_function("typeof _ed !== 'undefined' && _ed && _ed.getModel()", timeout=10000)
 
-    # Place the cursor on the 'clk' identifier (line 2 of top.sv: "  reg clk;"),
-    # then trigger the rename exactly as F2 would.
+    # Place the cursor on the 'clk' declaration, then trigger rename as F2
+    # would. Locate it by content instead of a hardcoded line number: the demo
+    # file carries a 10-line source header, so a fixed line would drift every
+    # time the header changes.
     exposed = page.evaluate(
-        "() => { _ed.setPosition({ lineNumber: 2, column: 7 }); _ed.focus(); return true; }"
+        """() => {
+          const m = _ed.getModel();
+          const found = m.findMatches('clk', true, false, true, null, true);
+          const hit = found.find(x => x.range.startLineNumber > 10) || found[0];
+          if (!hit) return false;
+          _ed.setPosition({ lineNumber: hit.range.startLineNumber,
+                            column: hit.range.startColumn });
+          _ed.focus();
+          return true;
+        }"""
     )
     if not exposed:
         pytest.skip("Monaco editor handle (_ed) not exposed for automation")

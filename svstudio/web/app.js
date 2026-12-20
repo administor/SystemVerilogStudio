@@ -2001,8 +2001,7 @@ async function doConfigSave() {
 async function doConfigMode(mode) {
   try {
     await saveConfig({ regress: { mode } });
-    setStatus('回归方式已切换为：' + (mode === 'local' ? '本机 (Local)' : '集群 (Cluster)')
-      + (mode === 'cluster' ? '（需要集群环境配置）' : ''), true);
+    setStatus('回归方式已切换为：' + (mode === 'local' ? '本机 (Local)' : '集群 (Cluster)'), true);
   } catch (e) { setStatus('切换失败: ' + e.message, false); }
 }
 

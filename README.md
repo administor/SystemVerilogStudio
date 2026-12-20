@@ -264,6 +264,11 @@ SVREFACTOR_PERF_LINES=40000 pytest tests/test_perf.py -s   # 大规模 smoke
 - 后续（见 `docs/GOALS-REVIEW-2026-11-08.md` §4）：双后端 CI 矩阵、发行版内置 Verilator wrapper、
   pyslang 语义引用精度、LSP 实时诊断覆盖；云端 P1+ 保持冻结。
 
+## 文档
+
+架构、契约、规划与历史交付文档的分类索引见 [docs/INDEX.md](docs/INDEX.md)。
+日常开发以 `docs/INTERFACES.md`（接口契约）、`docs/ROADMAP.md`（路线图）、`docs/ARCHITECTURE.md`（架构总纲）三份真相源为准。
+
 ## 版权与许可
 
 **Copyright (c) 2026 Simon. All Rights Reserved By Simon.**
