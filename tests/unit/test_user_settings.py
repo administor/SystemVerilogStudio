@@ -42,6 +42,7 @@ def test_defaults_when_no_file(patch_config_dir):
     assert s.font_size == 13
     assert s.vim_default_on is False
     assert s.default_simulator == ""
+    assert s.language == "en"  # UI default language is English
 
 
 def test_path_for_ends_with_settings_json(patch_config_dir):
@@ -121,4 +122,23 @@ def test_load_coerces_font_size_int_from_json(patch_config_dir):
 
 def test_to_dict_shape(patch_config_dir):
     d = us.UserSettings(theme="vs-dark", font_size=13).to_dict()
-    assert set(d.keys()) >= {"version", "theme", "font_size", "vim_default_on", "default_simulator"}
+    assert set(d.keys()) >= {"version", "theme", "font_size", "vim_default_on", "default_simulator", "language"}
+
+
+def test_language_round_trip_and_validation(patch_config_dir):
+    s = us.UserSettings.load()
+    s.apply_update({"language": "DE"})  # case-insensitive
+    assert s.language == "de"
+    s.save()
+    assert us.UserSettings.load().language == "de"
+    # Unknown languages are ignored, never persisted.
+    s.apply_update({"language": "xx"})
+    assert s.language == "de"
+
+
+def test_corrupt_language_falls_back_to_english(patch_config_dir):
+    path = us.UserSettings.path_for()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump({"language": "klingon"}, fh)
+    assert us.UserSettings.load().language == "en"

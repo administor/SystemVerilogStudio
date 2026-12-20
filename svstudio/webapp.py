@@ -113,14 +113,26 @@ def _run_regress_job(job_id, list_path, reg_opts):
 # Lazy suite spine (shared across delivery surfaces). Built once so the
 # Simulator/Waveform adapters are discovered from the REGISTRY.
 _SUITE = None
+# Optional composition-root hook (set by StudioApp.start_server): builds the
+# suite with tools.toml-resolved adapters even when a project is opened later
+# through POST /api/open (not only via `--root` at startup).
+_SUITE_FACTORY = None
+
+
+def set_suite_factory(fn) -> None:
+    global _SUITE_FACTORY
+    _SUITE_FACTORY = fn
 
 
 def _suite():
     global _SUITE
     if _SUITE is None:
-        from .suite import SVStudio
+        if _SUITE_FACTORY is not None:
+            _SUITE = _SUITE_FACTORY(STATE.get("root"))
+        else:
+            from .suite import SVStudio
 
-        _SUITE = SVStudio(root=STATE.get("root"))
+            _SUITE = SVStudio(root=STATE.get("root"))
     return _SUITE
 
 
@@ -134,6 +146,53 @@ def _toolresult(res):
         "data": res.data,
         "error": res.error,
     }
+
+
+def _persist_sim_log(root, res, opts):
+    """Write the simulation transcript into the project for the log viewer.
+
+    Prefers ``sim/logs/`` when the project already uses it, then ``logs/``,
+    else the project root. The file name is stable per test/top so reruns
+    overwrite the previous log instead of piling up files. Returns the
+    project-relative path (forward slashes) or ``""``.
+    """
+    if not root:
+        return ""
+    data = getattr(res, "data", None) or {}
+    sim_out = data.get("log") or ""
+    err_out = getattr(res, "stderr", "") or ""
+    if not sim_out and not err_out:
+        # Some adapters only populate stage transcripts; use the simulate stage.
+        for st in reversed(data.get("stages") or []):
+            if st.get("name") == "simulate":
+                sim_out = st.get("stdout") or ""
+                err_out = st.get("stderr") or ""
+                break
+    if not sim_out and not err_out:
+        return ""
+    text = sim_out
+    if err_out.strip():
+        if text and not text.endswith("\n"):
+            text += "\n"
+        text += err_out
+    subdir = ""
+    for cand in (os.path.join("sim", "logs"), "logs"):
+        if os.path.isdir(os.path.join(root, cand)):
+            subdir = cand
+            break
+    stem = str(opts.get("uvm_test") or opts.get("test") or opts.get("top")
+               or opts.get("prefix") or "simulate")
+    stem = re.sub(r"[^A-Za-z0-9_.-]+", "_", stem).strip("._") or "simulate"
+    name = "%s_sim.log" % stem
+    try:
+        dest_dir = os.path.join(root, subdir) if subdir else root
+        os.makedirs(dest_dir, exist_ok=True)
+        dest = os.path.join(dest_dir, name)
+        with open(dest, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(text)
+        return os.path.relpath(dest, root).replace(os.sep, "/")
+    except OSError:
+        return ""
 
 
 def _build_log_envelope(res, suite, files, opts):
@@ -241,6 +300,13 @@ def load_project(root: str) -> Dict[str, Any]:
         STATE["index"] = index
     except Exception:
         STATE["index"] = None
+    # When a composition root installed a suite factory, honor the project's
+    # pinned simulator immediately (same behaviour as StudioApp.load_project).
+    if _SUITE_FACTORY is not None and STATE["config"].simulator:
+        try:
+            _suite().select_simulator(STATE["config"].simulator)
+        except Exception:
+            pass
     return {"root": root, "files": len(project.files)}
 
 
@@ -672,6 +738,14 @@ class Handler(BaseHTTPRequestHandler):
         if not root:
             return (400, {"error": "project not opened"})
         files = self._scan_ext(root, ".log")
+        # Newest first: after a simulation the freshly written log is what the
+        # user expects to see in the log viewer, not an old archived run.
+        def _mtime(rel):
+            try:
+                return os.path.getmtime(os.path.join(root, rel))
+            except OSError:
+                return 0.0
+        files.sort(key=lambda rel: (-_mtime(rel), rel))
         return (200, {"logs": files})
 
     def _r_get_logs_read(self, qs):
@@ -1073,12 +1147,25 @@ class Handler(BaseHTTPRequestHandler):
 
     def _r_post_simulate(self, data):
         cfg = STATE.get("config")
+        root = STATE.get("root") or ""
         files = _resolve_files(cfg)
         opts = _merge_sim_opts(cfg, data.get("opts") or {})
-        opts.setdefault("project_root", STATE.get("root") or "")
+        opts.setdefault("project_root", root)
+        # Run the simulator from the project root by default: testbenches
+        # commonly write $dumpfile("sim/logs/...") relative to the CWD. A
+        # relative cwd in .svproject.json is resolved against the project root.
+        cwd = opts.get("cwd")
+        if not cwd:
+            opts["cwd"] = root
+        elif not os.path.isabs(cwd):
+            opts["cwd"] = norm_path(os.path.join(root, cwd))
         suite = _suite()
         res = suite.simulate(files, opts)
-        return (200, _build_log_envelope(res, suite, files, opts))
+        payload = _build_log_envelope(res, suite, files, opts)
+        log_rel = _persist_sim_log(root, res, opts)
+        if log_rel:
+            payload["data"]["log_file"] = log_rel
+        return (200, payload)
 
     def _r_post_lint(self, data):
         cfg = STATE.get("config")

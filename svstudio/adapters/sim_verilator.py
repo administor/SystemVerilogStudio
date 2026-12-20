@@ -27,8 +27,12 @@ offending ``file:line``.
 
 from __future__ import annotations
 
+import filecmp
+import hashlib
+import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -187,6 +191,17 @@ class VerilatorSimulatorAdapter(VerilatorRuntimeMixin, SimulatorAdapter):
             )
 
         # --- full --binary simulation build (needs a C++ toolchain) --------
+        # Two-phase mode (opt-in via sim_params.gen_dir / two_phase): generate
+        # C++ into a staging dir, sync only changed files into the object dir
+        # (preserving object mtimes), then run make with the project's own
+        # makefile. Required for large UVM projects whose object cache would
+        # otherwise be invalidated by Verilator rewriting every generated .cpp.
+        if opts.get("gen_dir") or opts.get("two_phase"):
+            return self._compile_two_phase(
+                binary, cyg_files, opts, mdir_c, prefix, top, to_host, to_tool,
+                inc_args, define_args, extra_args, dpi_args,
+            )
+
         cmd = self._cmd(binary, "--binary", "--Mdir", mdir_c, "--prefix", prefix)
         # Waveform tracing: adapter default, overridable per project. A UVM
         # regression run usually wants it off -- tracing multiplies the amount
@@ -214,6 +229,23 @@ class VerilatorSimulatorAdapter(VerilatorRuntimeMixin, SimulatorAdapter):
         cmd += dpi_args
         cmd += inc_args + define_args + extra_args
         cmd += cyg_files
+
+        # --- incremental build cache ---------------------------------------
+        # Re-running Verilator's --binary flow for an unchanged UVM project
+        # rewrites thousands of generated C++ files and forces a full rebuild
+        # (10-20 minutes). A small stamp in the build directory keyed on the
+        # exact command + all source/include content lets "compile" be an
+        # instant no-op until something actually changed. force_rebuild=true
+        # bypasses it.
+        cache_sig = None
+        if not binary.endswith(".py") and not opts.get("force_rebuild"):
+            cache_sig = self._build_signature(cmd, cyg_files, opts, binary,
+                                              project_root, to_host)
+            cached = self._cached_build(cache_sig, mdir_c, prefix, to_host,
+                                        cmd, opts)
+            if cached is not None:
+                return cached
+
         started = time.time()
         try:
             proc, effective_cmd, auto_timing, _first_stderr = (
@@ -255,6 +287,8 @@ class VerilatorSimulatorAdapter(VerilatorRuntimeMixin, SimulatorAdapter):
                 note=note,
             )
         artifact = to_host(self._artifact_path(mdir_c, prefix))
+        if ok and cache_sig:
+            self._write_build_stamp(cache_sig, mdir_c, prefix, artifact, to_host)
         return ToolResult(
             ok=ok,
             stdout=proc.stdout,
@@ -278,6 +312,321 @@ class VerilatorSimulatorAdapter(VerilatorRuntimeMixin, SimulatorAdapter):
             error=None if ok else "compile failed",
         )
 
+    # --- two-phase (cc + incremental make) build -------------------------
+    def _compile_two_phase(self, binary: str, cyg_files: List[str],
+                           opts: Dict[str, Any], mdir_c: str, prefix: str,
+                           top: Optional[str], to_host, to_tool,
+                           inc_args: List[str], define_args: List[str],
+                           extra_args: List[str],
+                           dpi_args: List[str]) -> ToolResult:
+        project_root_c = to_tool(opts.get("project_root") or ".")
+        project_root_h = to_host(project_root_c)
+        gen = opts.get("gen_dir") or (os.path.join(os.path.dirname(to_host(mdir_c)),
+                                                   "svstudio_vgen"))
+        gen_c = to_tool(gen)
+        if not self._is_abs(gen_c):
+            gen_c = to_tool(os.path.join(project_root_c, str(gen)))
+        gen_h = to_host(gen_c)
+        mdir_h = to_host(mdir_c)
+        try:
+            os.makedirs(gen_h, exist_ok=True)
+            os.makedirs(mdir_h, exist_ok=True)
+        except OSError as exc:
+            return ToolResult.failure("cannot create build directory: %s" % exc)
+
+        trace = bool(opts.get("trace", self.trace))
+        cmd_cc = self._cmd(binary, "--cc", "--main", "--exe",
+                           "--Mdir", gen_c, "--prefix", prefix)
+        if trace:
+            cmd_cc.append("--trace")
+        if top:
+            cmd_cc += ["--top-module", top]
+        if opts.get("timing"):
+            cmd_cc.append("--timing")
+        if opts.get("coverage"):
+            cmd_cc.append("--coverage")
+        cmd_cc += self._waivers(opts)
+        cmd_cc += dpi_args
+        cmd_cc += inc_args + define_args + extra_args + cyg_files
+
+        makefile = opts.get("makefile") or (prefix + ".mk")
+        if not os.path.isabs(str(makefile)):
+            makefile = os.path.join(project_root_h, str(makefile))
+        makefile_arg = (self._to_cygwin(makefile)
+                        if self._needs_cygwin_paths() else str(makefile))
+        make_exe = self._make_binary()
+        make_args = [make_exe, "-f", makefile_arg,
+                     "-j", str(self._build_jobs(opts))]
+        mf = opts.get("make_flags")
+        if mf:
+            make_args += shlex.split(str(mf)) if isinstance(mf, str) else list(mf)
+        if opts.get("make_skip_deps", False):
+            # Avoid parsing thousands of .d files on every incremental build;
+            # validity is guarded by the content signature + Verilator
+            # regenerating changed sources.
+            make_args.append("DEPS=")
+
+        cache_sig = None
+        if not binary.endswith(".py") and not opts.get("force_rebuild"):
+            cache_sig = self._build_signature(
+                cmd_cc + make_args + [mdir_h, str(opts.get("verilator_root") or "")],
+                cyg_files, opts, binary, project_root_c, to_host)
+            cached = self._cached_build(cache_sig, mdir_c, prefix, to_host,
+                                        cmd_cc, opts)
+            if cached is not None:
+                return cached
+
+        timeout = self._timeout(opts, self.compile_timeout)
+        t0 = time.time()
+        try:
+            proc1 = subprocess.run(
+                cmd_cc, capture_output=True, timeout=timeout,
+                env=self._verilator_env(cmd_cc, opts),
+                encoding="utf-8", errors="replace",
+            )
+        except subprocess.TimeoutExpired:
+            return ToolResult.failure(
+                "verilator code generation timed out",
+                data={"stages": [stage_log("verilate", cmd_cc, started=t0,
+                                           exit_code=-1,
+                                           note="code generation timed out")]},
+            )
+        except FileNotFoundError:
+            return ToolResult.failure(
+                "verilator binary not found",
+                data={"stages": [stage_log("verilate", cmd_cc, started=t0,
+                                           exit_code=-1,
+                                           note="binary not found: " + binary)]},
+            )
+        diags = self._parse(proc1.stderr or "")
+        ok1 = proc1.returncode == 0 and not any(
+            d["severity"] == "error" for d in diags)
+        st1 = stage_log("verilate", cmd_cc, proc1.stdout, proc1.stderr,
+                        proc1.returncode, t0)
+        if not ok1:
+            return ToolResult(
+                ok=False, stdout=proc1.stdout, stderr=proc1.stderr,
+                exit_code=proc1.returncode,
+                data={"artifact": "", "mdir": mdir_h, "diagnostics": diags,
+                      "runnable": False, "stages": [st1]},
+                error="verilator code generation failed",
+            )
+
+        sync_started = time.time()
+        synced = self._sync_generated(gen_h, mdir_h)
+        st_sync = stage_log(
+            "sync", ["sync", gen_h, "->", mdir_h], exit_code=0,
+            started=sync_started,
+            note="%d changed generated file(s)" % synced)
+
+        make_env = self._verilator_env(make_args, opts)
+        t2 = time.time()
+        try:
+            proc2 = subprocess.run(
+                make_args, cwd=mdir_h, capture_output=True,
+                timeout=timeout, env=make_env,
+                encoding="utf-8", errors="replace",
+            )
+        except subprocess.TimeoutExpired:
+            return ToolResult.failure(
+                "incremental make timed out",
+                data={"stages": [st1, st_sync,
+                                 stage_log("build", make_args, started=t2,
+                                           exit_code=-1, cwd=mdir_h,
+                                           note="make timed out")]},
+            )
+        except FileNotFoundError:
+            return ToolResult.failure(
+                "make binary not found: %s" % make_exe,
+                data={"stages": [st1, st_sync,
+                                 stage_log("build", make_args, started=t2,
+                                           exit_code=-1, cwd=mdir_h,
+                                           note="make not found")]},
+            )
+        artifact = to_host(self._artifact_path(mdir_c, prefix))
+        ok2 = proc2.returncode == 0 and os.path.isfile(artifact)
+        st2 = stage_log("build", make_args, proc2.stdout, proc2.stderr,
+                        proc2.returncode, t2, cwd=mdir_h,
+                        note="" if ok2 else "make failed")
+        # Make output can contain real compiler errors; fold them into diags.
+        diags2 = self._parse(proc2.stderr or "") + diags
+        if ok2 and cache_sig:
+            self._write_build_stamp(cache_sig, mdir_c, prefix, artifact,
+                                    to_host)
+        return ToolResult(
+            ok=ok2, stdout=proc2.stdout, stderr=proc2.stderr,
+            exit_code=proc2.returncode,
+            data={
+                "artifact": artifact if ok2 else "",
+                "mdir": mdir_h,
+                "diagnostics": diags2,
+                "runnable": bool(ok2 and artifact),
+                "auto_timing": bool(opts.get("timing")),
+                "cached": False,
+                "stages": [st1, st_sync, st2],
+            },
+            error=None if ok2 else "incremental build failed",
+        )
+
+    def _make_binary(self) -> str:
+        """Resolve ``make``: prefer the Cygwin/MSYS toolchain for Cygwin builds."""
+        if self._needs_cygwin_paths():
+            for b in self._cygwin_bin_candidates():
+                for name in ("make.exe", "make"):
+                    cand = os.path.join(b, name)
+                    if os.path.isfile(cand):
+                        return cand
+        found = shutil.which("make")
+        if found:
+            return found
+        for b in self._cygwin_bin_candidates():
+            cand = os.path.join(b, "make.exe")
+            if os.path.isfile(cand):
+                return cand
+        return "make"
+
+    @staticmethod
+    def _sync_generated(src_dir: str, dst_dir: str) -> int:
+        """Copy only content-changed generated files into the object dir.
+
+        Identical files are left untouched so their mtimes stay older than
+        cached .o objects (the core of the incremental UVM build cache).
+        """
+        changed = 0
+        for dirpath, _dirnames, filenames in os.walk(src_dir):
+            rel = os.path.relpath(dirpath, src_dir)
+            for name in filenames:
+                if name.endswith((".o", ".a", ".d", ".gch", ".tmpdir")):
+                    continue
+                src = os.path.join(dirpath, name)
+                dst_dir_full = dst_dir if rel == "." else os.path.join(dst_dir, rel)
+                dst = os.path.join(dst_dir_full, name)
+                try:
+                    if os.path.isfile(dst) and os.path.getsize(src) == os.path.getsize(dst):
+                        if filecmp.cmp(src, dst, shallow=False):
+                            continue
+                    os.makedirs(dst_dir_full, exist_ok=True)
+                    shutil.copyfile(src, dst)
+                    os.utime(dst, None)
+                    changed += 1
+                except OSError:
+                    continue
+        return changed
+
+    # --- incremental build cache -----------------------------------------
+    _STAMP_NAME = ".svstudio_build_stamp.json"
+    _CACHE_SKIP_DIRS = {"_vobj", "_vobj_trace", "_vgen", "_vgen_trace",
+                        ".git", "node_modules", ".venv", "__pycache__",
+                        "work", "build", "dist", "_e2e_out"}
+
+    def _build_signature(self, cmd: List[str], source_files: List[str],
+                         opts: Dict[str, Any], binary: str,
+                         project_root: str, to_host) -> str:
+        """Content hash of everything that can change the compiled artifact."""
+        h = hashlib.sha256()
+        h.update(json.dumps(cmd, sort_keys=True, default=str).encode("utf-8"))
+        try:
+            st = os.stat(binary)
+            h.update(("bin:%s:%d:%d" % (binary, st.st_size, st.st_mtime_ns)).encode())
+        except OSError:
+            pass
+        hashed = set()
+
+        def hash_file(path: str) -> None:
+            try:
+                real = os.path.abspath(path)
+            except (OSError, ValueError):
+                return
+            if real in hashed:
+                return
+            hashed.add(real)
+            try:
+                with open(real, "rb") as fh:
+                    h.update(real.encode("utf-8", "replace"))
+                    for chunk in iter(lambda: fh.read(1 << 20), b""):
+                        h.update(chunk)
+            except OSError:
+                h.update(("missing:" + real).encode())
+
+        def hash_tree(root: str) -> None:
+            try:
+                real_root = os.path.abspath(root)
+            except (OSError, ValueError):
+                return
+            if not os.path.isdir(real_root):
+                return
+            for dirpath, dirnames, filenames in os.walk(real_root):
+                dirnames[:] = [d for d in dirnames
+                               if d not in self._CACHE_SKIP_DIRS]
+                for fn in filenames:
+                    if fn.lower().endswith(
+                            (".sv", ".svh", ".v", ".vh", ".cc", ".c", ".h",
+                             ".cpp", ".hpp")):
+                        hash_file(os.path.join(dirpath, fn))
+
+        for f in source_files:
+            host = to_host(f) if isinstance(f, str) else f
+            hash_file(host)
+        # Include directories / uv m so edits to `included files invalidate.
+        proj_host = to_host(project_root) if project_root else ""
+        if proj_host and os.path.isabs(proj_host) and os.path.isdir(proj_host):
+            hash_tree(proj_host)
+        for d in (opts.get("incdirs") or []):
+            dpath = d if os.path.isabs(str(d)) else os.path.join(proj_host, str(d)) if proj_host else str(d)
+            hash_tree(dpath)
+        uvm = opts.get("uvm_home") or self.uvm_home
+        if uvm:
+            udir = str(uvm) if os.path.isabs(str(uvm)) else os.path.join(proj_host, str(uvm)) if proj_host else str(uvm)
+            hash_tree(udir)
+        return h.hexdigest()
+
+    def _stamp_path(self, mdir_c: str, to_host) -> str:
+        return os.path.join(to_host(mdir_c), self._STAMP_NAME)
+
+    def _cached_build(self, sig: str, mdir_c: str, prefix: str, to_host,
+                      cmd: List[str], opts: Dict[str, Any]) -> Optional[ToolResult]:
+        artifact = to_host(self._artifact_path(mdir_c, prefix))
+        stamp = self._stamp_path(mdir_c, to_host)
+        if not (os.path.isfile(artifact) and os.path.isfile(stamp)):
+            return None
+        try:
+            with open(stamp, encoding="utf-8") as fh:
+                info = json.load(fh)
+        except (OSError, ValueError):
+            return None
+        if info.get("signature") != sig or info.get("prefix") != prefix:
+            return None
+        return ToolResult(
+            ok=True, stdout="", stderr="", exit_code=0,
+            data={
+                "artifact": artifact,
+                "mdir": to_host(mdir_c),
+                "diagnostics": [],
+                "runnable": True,
+                "auto_timing": bool(opts.get("timing")),
+                "cached": True,
+                "stages": [stage_log(
+                    "compile", cmd, exit_code=0, started=time.time(),
+                    note="up to date (cached build)")],
+            },
+            error=None,
+        )
+
+    def _write_build_stamp(self, sig: str, mdir_c: str, prefix: str,
+                           artifact: str, to_host) -> None:
+        try:
+            dest = self._stamp_path(mdir_c, to_host)
+            os.makedirs(os.path.dirname(dest), exist_ok=True)
+            with open(dest, "w", encoding="utf-8") as fh:
+                json.dump({
+                    "signature": sig,
+                    "prefix": prefix,
+                    "artifact": artifact,
+                    "built_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+                }, fh, indent=1)
+        except OSError:
+            pass
+
     # --- helpers ---------------------------------------------------------
     def _run_verilator_with_retry(
         self, cmd: List[str], opts: Dict[str, Any], timeout: int,
@@ -297,8 +646,9 @@ class VerilatorSimulatorAdapter(VerilatorRuntimeMixin, SimulatorAdapter):
         Returns ``(proc, effective_cmd, auto_timing, first_stderr)``.
         """
         proc = subprocess.run(
-            cmd, capture_output=True, text=True, timeout=timeout,
-            env=self._verilator_env(cmd),
+            cmd, capture_output=True, timeout=timeout,
+            env=self._verilator_env(cmd, opts),
+            encoding="utf-8", errors="replace",
         )
         if (proc.returncode != 0
                 and not opts.get("timing")
@@ -309,8 +659,9 @@ class VerilatorSimulatorAdapter(VerilatorRuntimeMixin, SimulatorAdapter):
                 first_stderr = proc.stderr or ""
                 cmd[:] = retry
                 proc = subprocess.run(
-                    cmd, capture_output=True, text=True, timeout=timeout,
-                    env=self._verilator_env(cmd),
+                    cmd, capture_output=True, timeout=timeout,
+                    env=self._verilator_env(cmd, opts),
+                    encoding="utf-8", errors="replace",
                 )
                 return proc, cmd, True, first_stderr
         return proc, cmd, False, ""
@@ -426,9 +777,10 @@ class VerilatorSimulatorAdapter(VerilatorRuntimeMixin, SimulatorAdapter):
         started = time.time()
         try:
             proc = subprocess.run(
-                cmd, capture_output=True, text=True, cwd=cwd,
+                cmd, capture_output=True, cwd=cwd,
                 timeout=self._timeout(opts, _DEFAULT_SIM_TIMEOUT),
-                env=self._verilator_env(cmd),
+                env=self._verilator_env(cmd, opts, simulate=True),
+                encoding="utf-8", errors="replace",
             )
         except subprocess.TimeoutExpired:
             return ToolResult.failure(
@@ -585,26 +937,51 @@ class VerilatorSimulatorAdapter(VerilatorRuntimeMixin, SimulatorAdapter):
     def _find_waveforms(self, cwd: str, since: float = 0.0) -> List[str]:
         """Waveforms produced by *this* run (see the iverilog adapter).
 
-        Filtering by modification time keeps stale VCDs from an unrelated run
-        that happens to share the scratch directory out of the result.
+        Walks the run directory (skipping build scratch trees) because
+        testbenches commonly write ``$dumpfile("sim/logs/x.vcd")`` into a
+        sub-directory rather than the CWD itself. Filtering by modification
+        time keeps stale VCDs from an unrelated run that happens to share the
+        scratch directory out of the result.
         """
         found = []
         cutoff = (since - 2.0) if since else 0.0
-        try:
-            names = os.listdir(cwd)
-        except OSError:
-            return found
-        for name in names:
-            if not name.endswith((".vcd", ".fst", ".vcd.gz")):
+        skip = {"_vobj", "_vobj_trace", "_vgen", "_vgen_trace", ".git",
+                "node_modules", ".venv", "__pycache__", "work", "build",
+                "dist", "_e2e_out"}
+        stack = [cwd]
+        seen_dirs = set()
+        while stack:
+            cur = stack.pop()
+            try:
+                key = os.path.abspath(cur)
+            except (OSError, ValueError):
+                key = cur
+            if key in seen_dirs:
                 continue
-            full = os.path.join(cwd, name)
-            if cutoff:
+            seen_dirs.add(key)
+            try:
+                names = os.listdir(cur)
+            except OSError:
+                continue
+            for name in names:
+                full = os.path.join(cur, name)
                 try:
-                    if os.path.getmtime(full) < cutoff:
-                        continue
+                    is_dir = os.path.isdir(full)
                 except OSError:
+                    is_dir = False
+                if is_dir:
+                    if name not in skip:
+                        stack.append(full)
                     continue
-            found.append(full)
+                if not name.endswith((".vcd", ".fst", ".vcd.gz")):
+                    continue
+                if cutoff:
+                    try:
+                        if os.path.getmtime(full) < cutoff:
+                            continue
+                    except OSError:
+                        continue
+                found.append(full)
         return sorted(found)
 
 

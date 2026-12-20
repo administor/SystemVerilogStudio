@@ -71,7 +71,7 @@ const SV = (a) => a; // NOOP placeholder for menu actions that use named functio
 // No placeholder alerts: an unknown action is a real bug, surface it in the
 // status bar + console so QA can see it without a blocking modal.
 function showComingSoon(msg) {
-  const text = '未知命令：' + msg;
+  const text = t('未知命令：') + msg;
   if (typeof setStatus === 'function') setStatus(text);
   console.warn(text);
 }
@@ -179,6 +179,12 @@ const MENUS = {
     { label: '资源管理器', shortcut: 'Ctrl+B', action: 'toggleSidebar' },
     { label: '底部面板', shortcut: 'Ctrl+J', action: 'togglePanel' },
     { label: '命令面板', shortcut: 'Ctrl+Shift+P', action: () => openPalette('cmd') },
+    { sep: true },
+    { label: '语言', shortcut: '', submenu: [
+      { label: 'English', shortcut: '', action: 'setLangEn' },
+      { label: 'Deutsch', shortcut: '', action: 'setLangDe' },
+      { label: '中文', shortcut: '', action: 'setLangZh' },
+    ]},
   ],
   help: [
     { label: '快捷键参考', shortcut: '', action: 'showShortcuts' },
@@ -318,7 +324,7 @@ async function chooseProject() {
     root = r && r.root;
   } catch (_) {}
   if (root) { await openProject(root); return; }
-  const manual = window.prompt("请输入项目根目录的绝对路径：", State.root || "");
+  const manual = window.prompt(t("请输入项目根目录的绝对路径："), State.root || "");
   if (manual) await openProject(manual.trim());
 }
 
@@ -330,7 +336,7 @@ async function openProject(root) {
     const info = await apiPost("/api/open", { root });
     State.root = info.root;
     $("#projectName").textContent = "· " + basename(State.root);
-    setStatus(`已打开：${info.root}（${info.files} 个文件）`, true);
+    setStatus(t('已打开：{0}（{1} 个文件）', info.root, info.files), true);
     await loadTree();
     await showEditor();
     // Background, non-blocking project analysis (metrics + recommendations).
@@ -485,7 +491,7 @@ function setActiveTab(path) {
   loadDiagnostics(path);
 }
 function closeTab(path) {
-  if (State.dirty.has(path) && !confirm("File has unsaved changes. Close anyway?")) return;
+  if (State.dirty.has(path) && !confirm(t("“{0}”有未保存的更改。确定关闭？", basename(path)))) return;
   State.dirty.delete(path);
   const m = State.models.get(path);
   if (m) m.dispose();
@@ -514,7 +520,7 @@ function updateStatusbar() {
   if (!_ed || !State.activePath) return;
   const pos = _ed.getPosition();
   $("#sbFile").innerHTML = `<span class="codicon codicon-file"></span> ${esc(basename(State.activePath))}`;
-  $("#sbPos").textContent = `行 ${pos.lineNumber}, 列 ${pos.column}`;
+  $("#sbPos").textContent = t('行 {0}, 列 {1}', pos.lineNumber, pos.column);
   const cc = currentScopeCc(pos.lineNumber);
   $("#sbCc").textContent = "CC " + (cc == null ? "—" : cc);
 }
@@ -676,8 +682,8 @@ async function refreshAnalysis(opts = {}) {
 async function loadMetrics() {
   const data = await apiGet("/api/metrics");
   State.metrics = data;
-  $("#metricsSummary").innerHTML =
-    `项目文件 <b>${data.summary.files}</b> · 总 NLOC <b>${data.summary.total_nloc}</b> · 总圈复杂度 <b>${data.summary.total_cc}</b> · 作用域 <b>${data.summary.scope_count}</b>`;
+  $("#metricsSummary").textContent = t('项目文件 {0} · 总 NLOC {1} · 总圈复杂度 {2} · 作用域 {3}',
+    data.summary.files, data.summary.total_nloc, data.summary.total_cc, data.summary.scope_count);
   renderMetricsList(data);
   buildProblems(data);
 }
@@ -691,7 +697,7 @@ function renderMetricsList(data) {
       <span class="ric codicon ${sevIcon(s.severity)}"></span>
       <div class="rbody">
         <div class="rtitle">${esc(s.name)} <span style="color:#888">(${esc(s.kind)})</span></div>
-        <div class="rmeta">CC ${s.cyclomatic} · NLOC ${s.nloc} · 嵌套 ${s.nesting} · 端口 ${s.ports} · 参数 ${s.params}</div>
+        <div class="rmeta">CC ${s.cyclomatic} · NLOC ${s.nloc} · ${t('嵌套')} ${s.nesting} · ${t('端口')} ${s.ports} · ${t('参数')} ${s.params}</div>
         <div class="rfile">${esc(basename(file))}</div>
       </div>
     </div>`).join("");
@@ -725,10 +731,10 @@ function buildProblems(data) {
   });
 }
 function problemMessage(s) {
-  if (s.severity === "critical") return `圈复杂度过高 (${s.cyclomatic} > 20)，建议拆分`;
-  if (s.severity === "high") return `圈复杂度偏高 (${s.cyclomatic} > 10)`;
-  if (s.severity === "medium") return `圈复杂度中等 (${s.cyclomatic} > 6)`;
-  if (s.nesting >= 5) return `嵌套过深 (${s.nesting} 层)`;
+  if (s.severity === "critical") return t('圈复杂度过高 ({0} > 20)，建议拆分', s.cyclomatic);
+  if (s.severity === "high") return t('圈复杂度偏高 ({0} > 10)', s.cyclomatic);
+  if (s.severity === "medium") return t('圈复杂度中等 ({0} > 6)', s.cyclomatic);
+  if (s.nesting >= 5) return t('嵌套过深 ({0} 层)', s.nesting);
   return null;
 }
 function highlightProblemsFor(path) {
@@ -792,7 +798,7 @@ async function loadRecommendations() {
   const recs = data.recommendations || [];
   State.recommendations = recs;
   const cnt = recs.length;
-  $("#recViewCount").textContent = cnt ? `共 ${cnt} 条` : "";
+  $("#recViewCount").textContent = cnt ? t('共 {0} 条', cnt) : "";
   // Render one recommendation as a left/right split (重构前 | 重构后) with the
   // rationale exposed as a click-to-reveal annotation (批注). Clicking any code
   // line — or the "查看重构理由" button — toggles the annotation for that rec.
@@ -805,7 +811,7 @@ async function loadRecommendations() {
       `<div class="rec-head">
         <span class="ric codicon ${sevIcon(r.severity)}"></span>
         <span class="rec-title">${esc(r.title)}</span>
-        <span class="rec-rule">规则 ${esc(r.rule)}</span>
+        <span class="rec-rule">${esc(t('规则'))} ${esc(r.rule)}</span>
       </div>
       <div class="rec-meta">${esc(r.file)}:${r.line} · ${esc(r.scope)} · ${esc(r.pattern)}</div>`;
     let body;
@@ -875,9 +881,9 @@ function toggleRecAnnotation(id) {
 function applyRecommendation(id) {
   const r = State.recommendations.find((x) => String(x.id) === String(id));
   if (!r) return;
-  alert("该建议为设计模式层面的优化指导。\n\n模式：" + r.pattern + "\n\n" +
-        (r.after ? "推荐写法已在上文展示，可手动应用到编辑器，或使用重命名(F2)等重构命令。\n" : "") +
-        "（规则 " + r.rule + "）");
+  alert(t("该建议为设计模式层面的优化指导。\n\n模式：") + r.pattern + "\n\n" +
+        (r.after ? t("推荐写法已在上文展示，可手动应用到编辑器，或使用重命名(F2)等重构命令。\n") : "") +
+        t("（规则 ") + r.rule + "）");
 }
 
 /* ---------------- Rename (F2) ---------------- */
@@ -888,7 +894,7 @@ async function doRename() {
   const range = model.getWordAtPosition(pos);
   const word = range ? range.word : "";
   const line = pos.lineNumber, col = range ? range.startColumn : pos.column;
-  const newName = prompt("重命名为：", word);
+  const newName = prompt(t("重命名为："), word);
   if (!newName || newName === word) return;
   // Route through a cross-file preview so the user confirms before any write.
   await showRenamePreview({ file: State.activePath, line, col, newName });
@@ -978,7 +984,7 @@ async function applyRenamePreview(params) {
   try {
     const res = await apiPost("/api/rename", params);
     closeRenamePreview();
-    setStatus(`重命名完成：修改 ${res.changed.length} 个文件`, true);
+    setStatus(t('重命名完成：修改 {0} 个文件', res.changed.length), true);
     for (const f of res.changed) {
       if (State.models.has(f)) {
         const d = await apiGet("/api/file?path=" + encodeURIComponent(f));
@@ -1066,9 +1072,9 @@ async function graphCompare() {
   const addedE = [...ae].filter((x) => !be.has(x));
   const removedE = [...be].filter((x) => !ae.has(x));
   $("#graphDiffInfo").textContent =
-    `新增节点 ${addedN.length} · 移除节点 ${removedN.length} · 新增边 ${addedE.length} · 移除边 ${removedE.length}`;
+    t('新增节点 {0} · 移除节点 {1} · 新增边 {2} · 移除边 {3}', addedN.length, removedN.length, addedE.length, removedE.length);
   renderCurrentGraph(after);
-  setStatus("已生成重构前后类图对比");
+  setStatus(t("已生成重构前后类图对比"));
 }
 function toggleGraphLayered() {
   State.graphLayered = !State.graphLayered;
@@ -1100,7 +1106,7 @@ async function loadHistory() {
   $$(".undo").forEach((b) => b.onclick = async (e) => {
     e.stopPropagation();
     await apiPost("/api/undo", { run: parseInt(b.dataset.run, 10) });
-    setStatus("已撤销 run #" + b.dataset.run);
+    setStatus(t('已撤销 run #{0}', b.dataset.run));
     loadHistory();
     if (State.activePath) openFile(State.activePath);
   });
@@ -1178,7 +1184,7 @@ function renderSearchResults(data) {
   const results = data.results || [];
   const info = $("#searchInfo");
   const box = $("#searchResults");
-  if (info) info.textContent = data.query ? ("匹配 " + data.count + " 处") : "";
+  if (info) info.textContent = data.query ? t('匹配 {0} 处', data.count) : "";
   if (!results.length) {
     box.innerHTML = '<div class="kv">无匹配结果</div>';
     setStatus("无匹配: " + (data.query || ""));
@@ -1212,7 +1218,7 @@ function renderSearchResults(data) {
   $$("#searchResults .search-group-head").forEach((h) => {
     h.onclick = () => { const g = h.closest(".search-group"); if (g) g.classList.toggle("collapsed"); };
   });
-  setStatus("找到 " + data.count + " 处匹配 (" + Object.keys(byFile).length + " 个文件)", true);
+  setStatus(t('找到 {0} 处匹配 ({1} 个文件)', data.count, Object.keys(byFile).length), true);
 }
 
 /* ---------------- Replace in Files (批量替换) ---------------- */
@@ -1233,7 +1239,7 @@ async function doReplace() {
       ext: $("#searchExt").value.trim(),
       case: $("#replaceCase").checked ? 1 : 0,
     });
-    const msg = `已替换 ${res.count} 处（${res.changed.length} 个文件）`;
+    const msg = t('已替换 {0} 处（{1} 个文件）', res.count, res.changed.length);
     setStatus(msg, true);
     if (hint) hint.textContent = msg;
     // Re-load any open editors whose content changed, then refresh the
@@ -1455,6 +1461,17 @@ document.addEventListener("DOMContentLoaded", async () => {
   $$("#activitybar .act").forEach((b) => (b.onclick = () => { if (b.dataset.view === "chat") toggleChatPanel(); else switchView(b.dataset.view); }));
   $("#panelClose").onclick = () => togglePanel(false);
   $$(".ptab").forEach((t) => (t.onclick = () => switchPanelTab(t.dataset.ptab)));
+    // Language quick-switch + quick actions (status bar / welcome tiles)
+    const langQuick = $("#sbLangQuick");
+    if (langQuick) langQuick.onchange = () => setLanguageChoice(langQuick.value);
+    const wireClick = (sel, fn) => { const el = $(sel); if (el) el.onclick = fn; };
+    wireClick("#welcomeOpen", chooseProject);
+    wireClick("#welcomeCompile", doRunCompile);
+    wireClick("#welcomeSimulate", doRunSimulate);
+    wireClick("#welcomeWaveform", () => { switchView("waveform", false); loadWaveformView(); });
+    wireClick("#sbCompile", doRunCompile);
+    wireClick("#sbSimulate", doRunSimulate);
+    wireClick("#sbWaveform", () => { switchView("waveform", false); loadWaveformView(); });
     $("#graphLayered").onclick = toggleGraphLayered;
     $("#graphFold").onclick = toggleGraphFold;
     $("#graphSnapBefore").onclick = graphSnapBefore;
@@ -1673,6 +1690,9 @@ function handleMenuAction(action) {
     case 'regressConfigJobs': doRegressConfigJobs(); break;
     case 'regressConfigSave': doRegressConfigSave(); break;
     case 'regressGate': doRegressGate(); break;
+    case 'setLangEn': setLanguageChoice('en'); break;
+    case 'setLangDe': setLanguageChoice('de'); break;
+    case 'setLangZh': setLanguageChoice('zh'); break;
     default: showComingSoon(action);
   }
 }
@@ -1709,11 +1729,11 @@ async function doSaveAll() {
   }
   setStatus('全部已保存');
 }
-function doCloseFolder() { closeAllTabs(); State.root=null; State.tree=[]; State.allFiles=[]; renderWelcome(); }
+function doCloseFolder() { closeAllTabs(); State.root=null; State.tree=[]; State.allFiles=[]; const er=$("#explorerRoot"); if (er) er.textContent = t('未打开项目'); const pn=$("#projectName"); if (pn) pn.textContent=""; renderWelcome(); }
 function doCloseProject() { doCloseFolder(); State.metrics=null; State.problems=[]; State.recommendations=[]; if(State.graphNet){State.graphNet.destroy();State.graphNet=null;} }
 function doExitApp() {
   const dirty = Array.from(State.dirty);
-  if (dirty.length) { for (const p of dirty) { if (confirm('"'+p+'" 有未保存的更改。关闭前保存？')) { doSaveAll(); break; } } }
+  if (dirty.length) { for (const p of dirty) { if (confirm(t("“{0}”有未保存的更改。退出前保存？", p))) { doSaveAll(); break; } } }
   window.close();
 }
 function closeAllTabs() {
@@ -1798,7 +1818,7 @@ async function doExtractModule() {
     const summary = ports.length
       ? ports.map((p) => `${p.name}:${p.direction}`).join("  ")
       : "无端口";
-    setStatus("已提取模块 " + draft.name + " · 端口 " + summary);
+    setStatus(t('提取模块完成 {0} · 端口 {1}', draft.name, summary));
     loadDiagnostics(path); refreshAnalysis();
   } catch (e) {
     setStatus("提取模块失败：" + (e && e.message ? e.message : e));
@@ -1831,7 +1851,7 @@ async function doExtractPort() {
       const fresh = await apiGet("/api/file?path=" + encodeURIComponent(State.activePath));
       modelNow.setValue(fresh.content || "");
     }
-    setStatus("已提取端口 " + res.signal + " (" + res.direction + (res.inferred ? "，自动推断" : "") + ")");
+    setStatus(t('提取端口完成 {0} ({1})', res.signal, res.direction + (res.inferred ? t('，自动推断') : "")));
     loadDiagnostics(State.activePath); refreshAnalysis();
   } catch (e) {
     setStatus("提取端口失败：" + (e && e.message ? e.message : e));
@@ -1870,7 +1890,13 @@ async function saveConfig(patch) {
 
 async function loadSettings() {
   try { State.settings = await apiGet('/api/settings'); }
-  catch (_) { State.settings = { version: "0.1.0", theme: "vs-dark", fontSize: 13, vim_default_on: false, default_simulator: "" }; }
+  catch (_) { State.settings = { version: "0.1.0", theme: "vs-dark", fontSize: 13, vim_default_on: false, default_simulator: "", language: "en" }; }
+  // Server setting wins; default is English.
+  if (window.SV_I18N) {
+    const lang = (State.settings && State.settings.language) || "en";
+    SV_I18N.setLanguage(lang, { announce: false });
+    syncLanguageSelectors();
+  }
   return State.settings;
 }
 
@@ -1878,6 +1904,19 @@ async function saveSettings(patch) {
   const r = await apiPost('/api/settings', patch || {});
   if (r && typeof r === 'object') State.settings = r;
   return r;
+}
+
+function syncLanguageSelectors() {
+  const cur = (window.SV_I18N && SV_I18N.lang) || (State.settings && State.settings.language) || "en";
+  $$("select[data-lang-select]").forEach((sel) => { sel.value = cur; });
+}
+
+async function setLanguageChoice(lang) {
+  if (window.SV_I18N) SV_I18N.setLanguage(lang);
+  syncLanguageSelectors();
+  try { await saveSettings({ language: lang }); } catch (_) {}
+  const label = (window.SV_I18N && SV_I18N.LANG_LABELS[lang]) || lang;
+  setStatus(t('界面语言已切换为：{0}', label), true);
 }
 
 // Push the current theme/fontSize into the live editor (no-op if not yet open).
@@ -1890,13 +1929,19 @@ function applySettingsToEditor() {
 }
 
 function openAppearanceDialog() {
-  const s = State.settings || { version: "0.1.0", theme: "vs-dark", fontSize: 13, vim_default_on: false, default_simulator: "" };
+  const s = State.settings || { version: "0.1.0", theme: "vs-dark", fontSize: 13, vim_default_on: false, default_simulator: "", language: "en" };
   const dlg = document.getElementById('menuDialog');
   if (dlg) dlg.remove();
   const d = document.createElement('div'); d.id = 'menuDialog'; d.className = 'modal menu-dialog';
   d.innerHTML = '<div class="palette-box" style="max-width:480px;padding:20px">'
     + '<h3 style="margin:0 0 12px;color:#fff;font-weight:400">外观设置</h3>'
     + '<div class="cfg-body">'
+    + '<label style="display:block;margin:10px 0;color:#ccc">语言'
+    + '  <select id="setLanguage" data-lang-select style="margin-left:8px;background:#1e1e1e;color:#fff;border:1px solid #444;padding:4px 8px">'
+    + '    <option value="en">English</option>'
+    + '    <option value="de">Deutsch</option>'
+    + '    <option value="zh">中文</option>'
+    + '  </select></label>'
     + '<label style="display:block;margin:10px 0;color:#ccc">主题'
     + '  <select id="setTheme" style="margin-left:8px;background:#1e1e1e;color:#fff;border:1px solid #444;padding:4px 8px">'
     + '    <option value="vs-dark">Dark (vs-dark)</option>'
@@ -1915,6 +1960,8 @@ function openAppearanceDialog() {
     + '<button class="welcome-btn" id="cfgOk">保存</button></div></div>';
   document.body.appendChild(d);
   d.querySelector('#setTheme').value = s.theme || "vs-dark";
+  const langSel = d.querySelector('#setLanguage');
+  if (langSel) langSel.value = (window.SV_I18N && SV_I18N.lang) || s.language || "en";
   d.querySelector('#cfgCancel').onclick = () => d.remove();
   d.onclick = (e) => { if (e.target === d) d.remove(); };
   d.querySelector('#cfgOk').onclick = async () => {
@@ -1922,10 +1969,13 @@ function openAppearanceDialog() {
       theme: d.querySelector('#setTheme').value,
       font_size: parseInt(d.querySelector('#setFont').value, 10) || 13,
       vim_default_on: d.querySelector('#setVim').checked,
+      language: langSel ? langSel.value : ((State.settings && State.settings.language) || "en"),
     };
     try {
       await saveSettings(patch);
       applySettingsToEditor();
+      if (window.SV_I18N) SV_I18N.setLanguage(patch.language);
+      syncLanguageSelectors();
       setStatus('外观设置已保存（重启后保持）', true);
       d.remove();
     } catch (e) { setStatus('保存失败: ' + e.message, false); }
@@ -1985,12 +2035,42 @@ async function doConfigParams() {
   const lang = sp.lang || '2012';
   const langs = ['2001', '2005', '2009', '2012'];
   const lopts = langs.map((l) => '<option value="' + l + '"' + (l === lang ? ' selected' : '') + '>' + l + '</option>').join('');
+  const asLines = (v) => (Array.isArray(v) ? v.join('\n') : (v || ''));
+  const asFlags = (v) => (Array.isArray(v) ? v.join(' ') : (v || ''));
   openConfigDialog('仿真参数',
     '<label style="color:#bbb">语言标准 (iverilog -g)</label>'
     + '<select id="cfgLang" style="width:100%;margin-top:6px;padding:6px;background:#1e1e1e;color:#fff;border:1px solid #444">' + lopts + '</select>'
     + '<label style="color:#bbb;display:block;margin-top:10px">顶层模块 top</label>'
-    + '<input id="cfgTop" value="' + esc(sp.top || '') + '" style="width:100%;margin-top:6px;padding:6px;background:#1e1e1e;color:#fff;border:1px solid #444"/>',
-    (d) => ({ sim_params: { lang: d.querySelector('#cfgLang').value, top: d.querySelector('#cfgTop').value.trim() } }));
+    + '<input id="cfgTop" value="' + esc(sp.top || '') + '" style="width:100%;margin-top:6px;padding:6px;background:#1e1e1e;color:#fff;border:1px solid #444"/>'
+    + '<label style="color:#bbb;display:block;margin-top:10px">UVM 测试名 (uvm_test)</label>'
+    + '<input id="cfgUvmTest" value="' + esc(sp.uvm_test || '') + '" placeholder="base_test" style="width:100%;margin-top:6px;padding:6px;background:#1e1e1e;color:#fff;border:1px solid #444"/>'
+    + '<label style="color:#bbb;display:block;margin-top:10px">UVM 库路径 (uvm_home)</label>'
+    + '<input id="cfgUvmHome" value="' + esc(sp.uvm_home || '') + '" placeholder="(bundled)" style="width:100%;margin-top:6px;padding:6px;background:#1e1e1e;color:#fff;border:1px solid #444"/>'
+    + '<label style="color:#bbb;display:block;margin-top:10px">包含目录 incdirs（每行一个）</label>'
+    + '<textarea id="cfgIncdirs" style="width:100%;height:70px;margin-top:6px;background:#1e1e1e;color:#fff;border:1px solid #444;font-family:monospace">' + esc(asLines(sp.incdirs)) + '</textarea>'
+    + '<label style="color:#bbb;display:block;margin-top:10px">警告豁免 waivers</label>'
+    + '<input id="cfgWaivers" value="' + esc(asFlags(sp.waivers)) + '" placeholder="-Wno-lint -Wno-style" style="width:100%;margin-top:6px;padding:6px;background:#1e1e1e;color:#fff;border:1px solid #444"/>'
+    + '<label style="color:#bbb;display:block;margin-top:10px">Verilator 额外参数</label>'
+    + '<input id="cfgExtra" value="' + esc(asFlags(sp.verilator_extra_args)) + '" placeholder="--assert --x-assign unique" style="width:100%;margin-top:6px;padding:6px;background:#1e1e1e;color:#fff;border:1px solid #444"/>'
+    + '<label style="display:block;margin-top:10px;color:#ccc"><input id="cfgTiming" type="checkbox"' + (sp.timing ? ' checked' : '') + ' style="margin-right:6px">启用 --timing</label>'
+    + '<label style="display:block;margin-top:6px;color:#ccc"><input id="cfgTrace" type="checkbox"' + (sp.trace ? ' checked' : '') + ' style="margin-right:6px">生成波形 (--trace)</label>',
+    (d) => {
+      const lines = (sel) => d.querySelector(sel).value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+      const flags = (sel) => d.querySelector(sel).value.split(/\s+/).map((s) => s.trim()).filter(Boolean);
+      const patch = {
+        lang: d.querySelector('#cfgLang').value,
+        top: d.querySelector('#cfgTop').value.trim(),
+        uvm_test: d.querySelector('#cfgUvmTest').value.trim(),
+        uvm_home: d.querySelector('#cfgUvmHome').value.trim(),
+        incdirs: lines('#cfgIncdirs'),
+        waivers: flags('#cfgWaivers'),
+        verilator_extra_args: flags('#cfgExtra'),
+        timing: d.querySelector('#cfgTiming').checked,
+        trace: d.querySelector('#cfgTrace').checked,
+      };
+      // Empty strings/arrays clear the corresponding option.
+      return { sim_params: patch };
+    });
 }
 
 async function doConfigSave() {
@@ -2100,12 +2180,12 @@ async function doAutorun() {
     const tools = data.tools || {};
     const available = Object.entries(tools).filter(([,v]) => v).map(([k]) => k);
     const missing = Object.entries(tools).filter(([,v]) => !v).map(([k]) => k);
-    let msg = '已检测到的工具：' + (available.length ? available.join(', ') : '无') + '\n';
-    if (missing.length) msg += '未安装的工具：' + missing.join(', ') + '\n\n请安装所需工具后重试。';
-    else msg += '\n所有工具就绪，可以开始仿真。';
-    doShowDialog('工具检查', msg, available.length ? 'success' : 'info');
+    let msg = t('已检测到的工具：') + (available.length ? available.join(', ') : t('无')) + '\n';
+    if (missing.length) msg += t('未安装的工具：') + missing.join(', ') + t('\n\n请安装所需工具后重试。');
+    else msg += t('\n所有工具就绪，可以开始仿真。');
+    doShowDialog(t('工具检查'), msg, available.length ? 'success' : 'info');
   } catch (e) {
-    doShowDialog('工具检查', '无法检测工具状态: ' + e.message, 'info');
+    doShowDialog(t('工具检查'), t('无法检测工具状态: ') + e.message, 'info');
   }
 }
 
@@ -2115,43 +2195,63 @@ function doToggleVerboseLog() {
   setStatus('详细编译日志：' + (State.verboseLog ? '已开启（下次编译生效）' : '已关闭'));
 }
 
+async function resolveRunTop() {
+  const cfg = await getConfigSilent();
+  const configured = cfg && cfg.sim_params && cfg.sim_params.top;
+  if (configured) return String(configured);
+  const ans = window.prompt(t('顶层模块名（留空自动探测）:'), State.simTop || '');
+  if (ans === null) return null;
+  State.simTop = ans.trim();
+  return State.simTop;
+}
+function buildRunOpts(top) {
+  const opts = { verbose: State.verboseLog };
+  // Never send an empty top: the backend merges under project sim_params.top.
+  if (top) opts.top = top;
+  return opts;
+}
+async function refreshAfterSimulate(data) {
+  const payload = data && data.data ? data.data : {};
+  if (payload.waveform) {
+    State.lastWaveform = payload.waveform;
+    openWaveformInline(State.lastWaveform);
+  }
+  try { await reloadLogs(payload.log_file ? relOf(payload.log_file) : ''); } catch (_) {}
+}
+
 async function doRunCompile() {
   if (!State.root) { setStatus('请先打开一个项目', false); return; }
-  const top = window.prompt('顶层模块名（留空自动探测）:', State.simTop || '');
+  const top = await resolveRunTop();
   if (top === null) return;
-  State.simTop = top.trim();
   setStatus('编译中...');
   try {
-    const data = await apiPost('/api/compile', {
-      opts: { top: State.simTop, verbose: State.verboseLog },
-    });
+    const data = await apiPost('/api/compile', { opts: buildRunOpts(top) });
     renderSimResult('compile', data);
-    setStatus(data.ok ? '编译成功' : ('编译失败：' + (data.error || '')), data.ok);
+    setStatus(data.ok ? '编译成功' : (t('编译失败：') + (data.error || '')), data.ok);
   } catch (e) {
-    setStatus('编译请求失败: ' + e.message, false);
+    setStatus(t('编译请求失败: ') + e.message, false);
   }
 }
 
 async function doRunSimulate() {
   if (!State.root) { setStatus('请先打开一个项目', false); return; }
+  const top = await resolveRunTop();
+  if (top === null) return;
   setStatus('仿真中...');
   try {
-    const data = await apiPost('/api/simulate', {
-      opts: { top: State.simTop || '', verbose: State.verboseLog },
-    });
+    const data = await apiPost('/api/simulate', { opts: buildRunOpts(top) });
     renderSimResult('simulate', data);
     if (data.ok) {
       setStatus('仿真完成');
-      if (data.data && data.data.waveform) {
-        State.lastWaveform = data.data.waveform;
+      if (data.data && (data.data.waveform || data.data.log_file)) {
         setStatus('仿真完成，波形已生成');
-        openWaveformInline(State.lastWaveform);
+        await refreshAfterSimulate(data);
       }
     } else {
-      setStatus('仿真失败：' + (data.error || ''), false);
+      setStatus(t('仿真失败：') + (data.error || ''), false);
     }
   } catch (e) {
-    setStatus('仿真请求失败: ' + e.message, false);
+    setStatus(t('仿真请求失败: ') + e.message, false);
   }
 }
 
@@ -2164,36 +2264,30 @@ function doRunStop() {
 // subprocess), and aborts the simulate step if compile fails.
 async function doRunAll() {
   if (!State.root) { setStatus('请先打开一个项目', false); return; }
-  const top = window.prompt('顶层模块名（留空自动探测）:', State.simTop || '');
+  const top = await resolveRunTop();
   if (top === null) return;
-  State.simTop = top.trim();
   setStatus('编译中...');
   try {
-    const cdata = await apiPost('/api/compile', {
-      opts: { top: State.simTop, verbose: State.verboseLog },
-    });
+    const cdata = await apiPost('/api/compile', { opts: buildRunOpts(top) });
     renderSimResult('compile', cdata);
     if (!cdata.ok) {
-      setStatus('编译失败，已中止运行：' + (cdata.error || ''), false);
+      setStatus(t('编译失败，已中止运行：') + (cdata.error || ''), false);
       return;
     }
     setStatus('编译成功，开始仿真...');
-    const sdata = await apiPost('/api/simulate', {
-      opts: { top: State.simTop || '', verbose: State.verboseLog },
-    });
+    const sdata = await apiPost('/api/simulate', { opts: buildRunOpts(top) });
     renderSimResult('simulate', sdata);
     if (sdata.ok) {
       setStatus('运行完成');
-      if (sdata.data && sdata.data.waveform) {
-        State.lastWaveform = sdata.data.waveform;
+      if (sdata.data && (sdata.data.waveform || sdata.data.log_file)) {
         setStatus('运行完成，波形已生成');
-        openWaveformInline(State.lastWaveform);
+        await refreshAfterSimulate(sdata);
       }
     } else {
-      setStatus('仿真失败：' + (sdata.error || ''), false);
+      setStatus(t('仿真失败：') + (sdata.error || ''), false);
     }
   } catch (e) {
-    setStatus('运行请求失败: ' + e.message, false);
+    setStatus(t('运行请求失败: ') + e.message, false);
   }
 }
 
@@ -2206,8 +2300,8 @@ async function doLint() {
     renderLint(data);
     const diags = (data.data && data.data.diagnostics) || [];
     setStatus(diags.length
-      ? ('Lint 完成，发现 ' + diags.length + ' 条提示')
-      : 'Lint 完成，无问题', diags.length === 0);
+      ? t('Lint 完成，发现 {0} 条提示', diags.length)
+      : t('Lint 完成，无问题'), diags.length === 0);
   } catch (e) {
     setStatus('Lint 请求失败: ' + e.message, false);
   }
@@ -2219,7 +2313,7 @@ function renderLint(data) {
   const diags = (data.data && data.data.diagnostics) || [];
   $("#lintCount").textContent = diags.length ? `(${diags.length})` : "";
   if (!diags.length) {
-    $("#lintList").innerHTML = `<div class="kv">✅ 未发现问题（lint ${data.ok ? '通过' : '返回非 0'}）</div>`;
+    $("#lintList").innerHTML = `<div class="kv">${esc(t('✅ 未发现问题（lint {0}）', data.ok ? t('通过') : t('返回非 0')))}</div>`;
     return;
   }
   const order = { error: 0, warning: 1, info: 2 };
@@ -2252,7 +2346,7 @@ function openWaveformInline(path) {
   const frame = $('#waveformFrame');
   if (frame) frame.src = '/api/waveform/view?path=' + encodeURIComponent(path);
   const info = $('#waveformInfo');
-  if (info) info.textContent = '波形：' + path;
+  if (info) info.textContent = t('波形：{0}', path);
   setStatus('已打开波形：' + path);
 }
 
@@ -2274,6 +2368,34 @@ function relOf(p) {
 
 let _waveformWired = false;
 let _logAutoLoaded = false;   // auto-load the first log only once per session
+
+// Refresh the log dropdown and load the newest (or preferred) log into the
+// log pane. The backend lists logs newest-first, so logs[0] is the run that
+// just finished.
+async function reloadLogs(preferRel) {
+  const logSel = $('#logSelect');
+  const logContent = $('#logContent');
+  if (!logSel) return;
+  try {
+    const d = await apiGet('/api/logs/list');
+    const logs = (d.logs || []);
+    logSel.innerHTML = logs.length
+      ? logs.map((l) => `<option value="${esc(l)}">${esc(l)}</option>`).join('')
+      : '<option value="">（尚未生成仿真日志 — 运行仿真后自动出现）</option>';
+    let pick = '';
+    if (preferRel && logs.indexOf(preferRel) >= 0) pick = preferRel;
+    else if (!_logAutoLoaded && logs.length) pick = logs[0];
+    if (pick) {
+      _logAutoLoaded = true;
+      logSel.value = pick;
+      const lp = await apiGet('/api/logs/read?path=' + encodeURIComponent(pick));
+      if (logContent) logContent.textContent = lp.content || '';
+    }
+  } catch (e) {
+    logSel.innerHTML = '<option value="">加载失败</option>';
+  }
+}
+
 async function loadWaveformView() {
   const sel = $('#waveformSelect');
   const logSel = $('#logSelect');
@@ -2289,7 +2411,7 @@ async function loadWaveformView() {
       try {
         const d = await apiGet('/api/logs/read?path=' + encodeURIComponent(p));
         if (logContent) logContent.textContent = d.content || '';
-      } catch (e) { if (logContent) logContent.textContent = '读取日志失败: ' + e.message; }
+      } catch (e) { if (logContent) logContent.textContent = t('读取日志失败: ') + e.message; }
     };
   }
   // Populate the VCD list; auto-load the latest sim waveform (or first) on the
@@ -2310,30 +2432,8 @@ async function loadWaveformView() {
       if (info) info.textContent = '波形：' + pick;
     }
   } catch (e) { sel.innerHTML = '<option value="">加载失败</option>'; }
-  // Populate the log list; auto-load the first log on the first open only.
-  try {
-    const d = await apiGet('/api/logs/list');
-    const logs = (d.logs || []);
-    logSel.innerHTML = logs.length
-      ? logs.map((l) => `<option value="${esc(l)}">${esc(l)}</option>`).join('')
-      : '<option value="">（尚未生成仿真日志 — 运行仿真后自动出现）</option>';
-    // The old guard checked `!logContent.textContent.trim()`, but the initial
-    // placeholder text is "尚未加载日志" (non-empty), so the log was NEVER
-    // auto-loaded. Use an explicit one-shot flag instead, and never overwrite
-    // a log the user picked manually.
-    if (logs.length && logContent && !_logAutoLoaded) {
-      const first = logs[0];
-      const lp = await apiGet('/api/logs/read?path=' + encodeURIComponent(first));
-      // Only latch the one-shot flag AFTER a successful read. Setting it
-      // before the await meant a transient failure permanently skipped the
-      // auto-load for the whole session (QA review finding).
-      if (!_logAutoLoaded) {
-        _logAutoLoaded = true;
-        logSel.value = first;
-        logContent.textContent = lp.content || '';
-      }
-    }
-  } catch (e) { logSel.innerHTML = '<option value="">加载失败</option>'; }
+  // Populate the log list; auto-load the newest log on the first open only.
+  await reloadLogs('');
 }
 
 // Surface the waveform/log view on project open if waveforms already exist in
@@ -2359,7 +2459,7 @@ async function doRegressRun() {
   setStatus('回归运行中...');
   try {
     const data = await apiPost('/api/regress', { list: 'regress.list', opts: { root: State.root }, async: true });
-    if (!data.job_id) { renderRegress(data); setStatus(`回归完成：${data.passed}/${data.total} 通过`); return; }
+    if (!data.job_id) { renderRegress(data); setStatus(t('回归完成：{0}/{1} 通过', data.passed, data.total)); return; }
     _regressJobId = data.job_id;
     pollRegress(data.job_id);
   } catch (e) {
@@ -2377,7 +2477,7 @@ function pollRegress(jobId) {
       if (s.status === 'error') { setStatus('回归出错: ' + ((s.result && s.result.error) || ''), false); return; }
       renderRegress(s.result || {});
       const r = s.result || {};
-      setStatus(`回归完成：${r.passed || 0}/${r.total || 0} 通过`);
+      setStatus(t('回归完成：{0}/{1} 通过', r.passed || 0, r.total || 0));
     } catch (e) {
       clearInterval(timer);
       setStatus('回归状态获取失败: ' + e.message, false);
@@ -2453,7 +2553,7 @@ function renderLogLines(text, streamClass) {
 function renderStage(st) {
   let h = `<div class="dbg-stage">▶ ${esc(st.name || 'run')}</div>`;
   if (st.command) h += `<div class="dbg-cmd">$ ${esc(st.command)}</div>`;
-  if (st.cwd) h += `<div class="dbg-meta">工作目录：${esc(st.cwd)}</div>`;
+  if (st.cwd) h += `<div class="dbg-meta">${esc(t('工作目录：{0}', st.cwd))}</div>`;
   const body = renderLogLines(st.stdout, 'dbg-out')
     + renderLogLines(st.stderr, 'dbg-errout');
   h += body;
@@ -2461,8 +2561,8 @@ function renderStage(st) {
   if (!body && !st.note) h += `<div class="dbg-meta dbg-sub">（该阶段无输出）</div>`;
   const okStage = Number(st.exit_code) === 0;
   h += `<div class="dbg-meta ${okStage ? 'dbg-ok' : 'dbg-err'}">`
-    + `退出码 ${st.exit_code}`
-    + (st.duration_ms ? ` · 耗时 ${st.duration_ms} ms` : '')
+    + esc(t('退出码 {0}', st.exit_code))
+    + (st.duration_ms ? esc(t(' · 耗时 {0} ms', st.duration_ms)) : '')
     + `</div>`;
   return h;
 }
@@ -2470,7 +2570,7 @@ function renderStage(st) {
 function renderSimResult(kind, data) {
   togglePanel(true);
   switchPanelTab('debug');
-  const label = kind === 'compile' ? '编译' : '仿真';
+  const label = kind === 'compile' ? t('编译') : t('仿真');
   const blockId = 'dbgBlk' + (++_dbgBlockSeq);
   const ts = new Date().toLocaleTimeString('zh-CN', { hour12: false });
   const payload = data.data || {};
@@ -2480,20 +2580,20 @@ function renderSimResult(kind, data) {
   const nWarn = diags.filter((d) => d.severity === 'warning').length;
 
   let html = `<div class="dbg-block" id="${blockId}">`;
-  html += `<div class="dbg-head">[${ts}] ${label}结果：`
-    + (data.ok ? '<span class="dbg-ok">成功</span>' : '<span class="dbg-err">失败</span>')
+  html += `<div class="dbg-head">[${ts}] ${esc(t('{0}结果：', label))}`
+    + (data.ok ? '<span class="dbg-ok">' + esc(t('成功')) + '</span>' : '<span class="dbg-err">' + esc(t('失败')) + '</span>')
     + (data.error ? ` <span class="dbg-err">${esc(data.error)}</span>` : '')
-    + ` <a href="#" class="dbg-copy" data-target="${blockId}">复制日志</a></div>`;
+    + ` <a href="#" class="dbg-copy" data-target="${blockId}">${esc(t('复制日志'))}</a></div>`;
 
   // 0) What was run: the backend that executed and the exact source list.
   //    A silent-but-successful compile still yields a meaningful transcript.
   if (payload.simulator) {
-    html += `<div class="dbg-meta">仿真器：${esc(payload.simulator)}`
-      + (payload.verbose ? '（详细日志已开启）' : '') + `</div>`;
+    html += `<div class="dbg-meta">${esc(t('仿真器：{0}', payload.simulator))}`
+      + (payload.verbose ? esc(t('（详细日志已开启）')) : '') + `</div>`;
   }
   const srcs = payload.files || [];
   if (srcs.length) {
-    html += `<div class="dbg-meta">输入文件（${srcs.length}）：</div>`;
+    html += `<div class="dbg-meta">${esc(t('输入文件（{0}）：', srcs.length))}</div>`;
     for (const f of srcs) html += `<div class="dbg-line dbg-out">${esc(f)}</div>`;
   }
 
@@ -2507,12 +2607,12 @@ function renderSimResult(kind, data) {
       + renderLogLines(data.stderr, 'dbg-errout');
     html += body || `<div class="dbg-meta dbg-sub">（工具未输出任何日志）</div>`;
     if (data.exit_code != null) {
-      html += `<div class="dbg-meta">退出码 ${data.exit_code}</div>`;
+      html += `<div class="dbg-meta">${esc(t('退出码 {0}', data.exit_code))}</div>`;
     }
   }
 
   // 2) Parsed, clickable diagnostics on top of the raw transcript.
-  html += `<div class="dbg-meta">诊断汇总：错误 ${nErr} · 警告 ${nWarn}</div>`;
+  html += `<div class="dbg-meta">${esc(t('诊断汇总：错误 {0} · 警告 {1}', nErr, nWarn))}</div>`;
   for (const d of diags) {
     html += `<div class="dbg-diag dbg-${esc(d.severity)}" data-file="${esc(d.file)}" data-line="${d.line}">`
       + `[${esc(d.severity)}] ${esc(d.file)}:${d.line}:${d.column} ${esc(d.message)}</div>`;
@@ -2520,11 +2620,11 @@ function renderSimResult(kind, data) {
 
   // 3) Artifacts produced by the run.
   if (payload.artifact) {
-    html += `<div class="dbg-meta">产物：${esc(payload.artifact)}</div>`;
+    html += `<div class="dbg-meta">${esc(t('产物：{0}', payload.artifact))}</div>`;
   }
   if (payload.waveform) {
     const wf = payload.waveform;
-    html += `<div class="dbg-wave">波形：<a href="#" onclick="openWaveformPath(${JSON.stringify(wf)}); return false;">${esc(wf)}</a></div>`;
+    html += `<div class="dbg-wave">${esc(t('波形：'))}<a href="#" onclick="openWaveformPath(${JSON.stringify(wf)}); return false;">${esc(wf)}</a></div>`;
   }
   html += `</div>`;
 
@@ -2537,31 +2637,31 @@ function renderSimResult(kind, data) {
       ev.preventDefault();
       const blk = document.getElementById(a.dataset.target);
       if (!blk) return;
-      const text = blk.innerText.replace(/\n?复制日志\n?/, '\n');
+      const text = blk.innerText.replace(new RegExp('\\n?' + t('复制日志').replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\n?'), '\n');
       if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(text).then(() => setStatus('日志已复制到剪贴板'));
+        navigator.clipboard.writeText(text).then(() => setStatus(t('日志已复制到剪贴板')));
       } else {
-        setStatus('当前浏览器不支持剪贴板 API', false);
+        setStatus(t('当前浏览器不支持剪贴板 API'), false);
       }
     };
   });
 }
 
 function renderRegress(data) {
-  let html = `<div class="dbg-head">回归报告：通过 ${data.passed}/${data.total}，失败 ${data.failed}</div>`;
+  let html = `<div class="dbg-head">${esc(t('回归报告：通过 {0}/{1}，失败 {2}', data.passed, data.total, data.failed))}</div>`;
   if (data.report_url) {
-    html += `<div class="dbg-reg"><a href="${esc(data.report_url)}" target="_blank" rel="noopener">查看 HTML 报告</a></div>`;
+    html += `<div class="dbg-reg"><a href="${esc(data.report_url)}" target="_blank" rel="noopener">${esc(t('查看 HTML 报告'))}</a></div>`;
   }
   if (data.gate != null) {
     const ok = data.gate_pass ? 'dbg-ok' : 'dbg-err';
-    const label = data.gate_pass ? '通过' : '不通过';
-    html += `<div class="dbg-reg ${ok}">门禁（通过率≥${data.gate}）：${label}</div>`;
+    const label = data.gate_pass ? t('通过') : t('不通过');
+    html += `<div class="dbg-reg ${ok}">${esc(t('门禁（通过率≥{0}）：{1}', data.gate, label))}</div>`;
   }
   for (const r of (data.results || [])) {
     html += `<div class="dbg-reg ${r.ok ? 'dbg-ok' : 'dbg-err'}">`
       + `[${r.ok ? 'PASS' : 'FAIL'}] ${esc(r.name)} `
       + `<span class="dbg-sub">${esc(r.tb)}</span>`
-      + (r.waveform ? ` <a href="#" onclick="openWaveformPath(${JSON.stringify(r.waveform)}); return false;">波形</a>` : '')
+      + (r.waveform ? ` <a href="#" onclick="openWaveformPath(${JSON.stringify(r.waveform)}); return false;">${esc(t('波形'))}</a>` : '')
       + (r.error ? ` <span class="dbg-sub">${esc(r.error)}</span>` : '')
       + `</div>`;
   }
@@ -2571,15 +2671,15 @@ function renderRegress(data) {
 async function doCheckUpdate() {
   try {
     const v = await apiGet('/api/version');
-    doShowDialog('检查更新', '当前版本：' + (v.version || '0.1.0') + '\n\n' +
-      'SystemVerilogStudio v' + (v.version || '0.1.0') + ' 已是最新版本。\n\n' +
-      '更新日志：\n' +
-      '- 菜单栏全功能支持\n' +
-      '- Welcome 页 + 最近项目\n' +
-      '- AI Chat 助手\n' +
+    doShowDialog(t('检查更新'), t('当前版本：') + (v.version || '0.1.0') + '\n\n' +
+      'SystemVerilogStudio v' + (v.version || '0.1.0') + t(' 已是最新版本。\n\n') +
+      t('更新日志：\n') +
+      t('- 菜单栏全功能支持\n') +
+      t('- Welcome 页 + 最近项目\n') +
+      t('- AI Chat 助手\n') +
       '- Debug Console', 'info');
   } catch (e) {
-    doShowDialog('检查更新', '无法检查更新: ' + e.message, 'info');
+    doShowDialog(t('检查更新'), t('无法检查更新: ') + e.message, 'info');
   }
 }
 
@@ -2619,7 +2719,7 @@ async function refreshGitStatus() {
   try {
     const d = await apiGet('/api/git_status');
     if (!d.git) { el.textContent = '非 Git 仓库'; return; }
-    el.textContent = '⎇ ' + (d.branch || '(无分支)') + ' · ' + (d.changes || 0) + ' 处改动';
+    el.textContent = t('⎇ {0} · {1} 处改动', d.branch || t('(无分支)'), d.changes || 0);
   } catch (e) {
     el.textContent = 'Git 状态获取失败';
   }
@@ -2645,7 +2745,7 @@ function renderGitDiff(data) {
   switchPanelTab('git');
   const files = data.files || [];
   if (!files.length) {
-    $("#gitFileList").innerHTML = `<div class="kv">分支：${esc(data.branch || '(无)')} · 0 处改动</div>`;
+    $("#gitFileList").innerHTML = `<div class="kv">${esc(t('分支：{0} · 0 处改动', data.branch || t('(无)'))) }</div>`;
     $("#gitDiff").textContent = '';
     return;
   }
@@ -2653,7 +2753,7 @@ function renderGitDiff(data) {
     M: '#d7ba7d', A: '#4ec9b0', D: '#f48771', R: '#c586c0',
     C: '#c586c0', U: '#f48771', '??': '#888',
   }[xy] || '#888');
-  $("#gitFileList").innerHTML = `<div class="kv">分支：${esc(data.branch || '(无)')} · ${files.length} 个文件改动</div>` + files.map((f, i) => `
+  $("#gitFileList").innerHTML = `<div class="kv">${esc(t('分支：{0} · {1} 个文件改动', data.branch || t('(无)'), files.length))}</div>` + files.map((f, i) => `
     <div class="row git-file" data-idx="${i}">
       <span class="git-status" style="color:${colorOf(f.xy)}">${esc(f.status)}</span>
       <div class="rbody">
@@ -2841,7 +2941,7 @@ function renderWelcome() {
   $('#emptyState').classList.add('show');
   const list = $('#welcomeRecentList'); if(!list) return;
   const recents = loadRecentProjects();
-  if(!recents.length) { list.innerHTML = '<div class="kv" style="text-align:center;padding:12px;color:#5a5a5a">暂无最近项目</div>'; return; }
+  if(!recents.length) { list.innerHTML = '<div class="kv" style="text-align:center;padding:12px;color:#5a5a5a">' + esc(t('暂无最近项目')) + '</div>'; return; }
   list.innerHTML = recents.slice(0,10).map(r => '<div class="welcome-recent-item" data-root="'+esc(r.root)+'"><span class="codicon codicon-folder"></span><span>'+esc(r.name)+'</span><span class="rec-path">'+esc(r.root)+'</span></div>').join('');
   $$('.welcome-recent-item').forEach(el => { el.onclick = () => { openProject(el.dataset.root).then(showEditor); }; });
 }
@@ -2901,11 +3001,11 @@ async function showAboutDialog() {
   let ver = '0.1.0';
   try { const r = await apiGet('/api/version'); if (r && r.version) ver = r.version; } catch (_) {}
   doShowDialog(
-    '关于 SystemVerilogStudio',
+    t('关于 SystemVerilogStudio'),
     'SystemVerilogStudio v' + ver + '\n\n' +
-    'Verilog / SystemVerilog 全栈开发环境\n' +
-    '编辑 · 编译 · 仿真 · 静态检查 · 回归 · 波形 · 重构 · Git\n\n' +
-    '基于 svstudio 引擎，适配器化架构（iverilog / Verilator / Questa）\n' +
-    '输出件可直接交付 BES（后端实现系统）\n\n' +
-    '版权所有 © 2026 Simon · 免费非商用 · 商用需授权');
+    t('Verilog / SystemVerilog 全栈开发环境\n') +
+    t('编辑 · 编译 · 仿真 · 静态检查 · 回归 · 波形 · 重构 · Git\n\n') +
+    t('基于 svstudio 引擎，适配器化架构（iverilog / Verilator / Questa）\n') +
+    t('输出件可直接交付 BES（后端实现系统）\n\n') +
+    t('版权所有 © 2026 Simon · 免费非商用 · 商用需授权'));
 }

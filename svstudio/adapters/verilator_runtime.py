@@ -31,6 +31,7 @@ import os
 import re
 import shutil
 import sys
+import tempfile
 from typing import Dict, List, Optional
 
 from .procenv import sanitized_env
@@ -174,7 +175,9 @@ class VerilatorRuntimeMixin:
                     return True
         return False
 
-    def _verilator_env(self, argv: Optional[List[str]] = None) -> Dict[str, str]:
+    def _verilator_env(self, argv: Optional[List[str]] = None,
+                       opts: Optional[Dict[str, object]] = None,
+                       simulate: bool = False) -> Dict[str, str]:
         """Environment for launching Verilator from a plain Windows process.
 
         Prepends the Cygwin ``bin`` dirs to PATH (so ``cygwin1.dll`` and the
@@ -187,6 +190,16 @@ class VerilatorRuntimeMixin:
         the pruning stay as small as this particular command requires.
         """
         env = dict(os.environ)
+        # Bundled z3: its directory carries a `z3` wrapper script on Windows
+        # (unbuffered stdout + CR stripping for the native z3.exe). Put it on
+        # PATH so Cygwin Verilator's `z3 --in` resolves the wrapper.
+        try:
+            from ..resources import resource_path as _rpath
+            _z3dir = _rpath("vendor", "z3")
+        except Exception:
+            _z3dir = None
+        if _z3dir:
+            _z3dir = self._runtime_z3_dir(_z3dir)
         if os.name == "nt":
             bins = self._cygwin_bin_candidates()
             # A Verilator bundled inside the frozen exe ships its own
@@ -214,10 +227,55 @@ class VerilatorRuntimeMixin:
                     extra.append(dll_dir)
                 bins = extra
                 if "VERILATOR_ROOT" not in env:
-                    cfg_root = getattr(self, "verilator_root", None)
-                    env["VERILATOR_ROOT"] = (
-                        self._to_cygwin(bundled)
-                        if self._needs_cygwin_paths() else bundled)
+                    cfg_root = ((opts or {}).get("verilator_root")
+                                or getattr(self, "verilator_root", None))
+                    if cfg_root:
+                        env["VERILATOR_ROOT"] = (
+                            self._to_cygwin(str(cfg_root))
+                            if self._needs_cygwin_paths() else str(cfg_root))
+                    else:
+                        env["VERILATOR_ROOT"] = (
+                            self._to_cygwin(bundled)
+                            if self._needs_cygwin_paths() else bundled)
+            if _z3dir and os.path.isdir(_z3dir) and _z3dir not in bins:
+                bins = list(bins) + [_z3dir]
+            # On Windows with a Cygwin Verilator, point VERILATOR_SOLVER at
+            # the bundled `z3` wrapper (Cygwin path) ONLY when running a
+            # simulation binary. Never during code generation: Verilator bakes
+            # the current VERILATOR_SOLVER into the generated makefile as
+            # -DVM_SOLVER_DEFAULT=..., which both breaks g++ quoting and makes
+            # the makefile depend on PyInstaller's per-launch _MEIPASS path.
+            # A user-supplied solver is preserved; only an unset value or the
+            # raw bundled z3.exe (which breaks the pipe protocol) is replaced.
+            if _z3dir and simulate:
+                _wrap = os.path.join(_z3dir, "z3")
+                try:
+                    _is_cyg = self._needs_cygwin_paths()
+                except Exception:
+                    _is_cyg = False
+                if os.path.isfile(_wrap) and _is_cyg:
+                    _solver = env.get("VERILATOR_SOLVER")
+                    _raw = os.path.join(_z3dir, "z3.exe")
+                    _replace = not _solver
+                    if _solver:
+                        try:
+                            _replace = os.path.normcase(os.path.abspath(_solver)) == \
+                                os.path.normcase(os.path.abspath(_raw))
+                        except (OSError, ValueError):
+                            _replace = False
+                    if _replace:
+                        env["VERILATOR_SOLVER"] = self._to_cygwin(_wrap)
+            # Also drop a raw bundled z3.exe from VERILATOR_SOLVER during
+            # code generation so it is not baked into the generated makefile.
+            if not simulate and _z3dir:
+                _solver = env.get("VERILATOR_SOLVER")
+                if _solver:
+                    try:
+                        if os.path.normcase(os.path.abspath(_solver)) == os.path.normcase(
+                                os.path.join(_z3dir, "z3.exe")):
+                            env.pop("VERILATOR_SOLVER", None)
+                    except (OSError, ValueError):
+                        pass
             parts = env.get("PATH", "").split(os.pathsep)
             for b in reversed(bins):  # prepend, first-wins
                 if b and b not in parts:
@@ -227,7 +285,8 @@ class VerilatorRuntimeMixin:
                 # A configured verilator_root (tools.toml [simulator.verilator])
                 # wins over layout auto-detection. Translate it to the form the
                 # resolved binary expects: Cygwin builds need /cygdrive/... .
-                cfg_root = getattr(self, "verilator_root", None)
+                cfg_root = ((opts or {}).get("verilator_root")
+                            or getattr(self, "verilator_root", None))
                 if cfg_root:
                     env["VERILATOR_ROOT"] = (
                         self._to_cygwin(cfg_root)
@@ -243,7 +302,41 @@ class VerilatorRuntimeMixin:
                         if os.path.isdir(share):
                             env["VERILATOR_ROOT"] = share
                             break
+        elif _z3dir and os.path.isdir(_z3dir):
+            _parts = env.get("PATH", "").split(os.pathsep)
+            if _z3dir not in _parts:
+                env["PATH"] = os.pathsep.join([_z3dir] + _parts)
         return sanitized_env(env, argv=argv)
+
+    @staticmethod
+    def _runtime_z3_dir(z3dir: str) -> str:
+        """Mirror the bundled z3 out of PyInstaller's ``_MEI*`` temp dir.
+
+        PyInstaller unpacks the bundle into a fresh ``_MEIxxxxxx`` directory on
+        every launch. Cygwin child processes (Verilator's solver popen / the
+        ``z3`` wrapper's ``stdbuf`` invocation) can fail to resolve paths
+        inside that directory. Mirroring the two files once into a stable
+        per-user directory yields a reliable path, and also avoids re-copying.
+        """
+        if "_MEI" not in z3dir.upper():
+            return z3dir
+        base = os.environ.get("LOCALAPPDATA") or tempfile.gettempdir()
+        dest = os.path.join(base, "svstudio", "z3-runtime")
+        try:
+            os.makedirs(dest, exist_ok=True)
+            for name in ("z3.exe", "z3"):
+                src = os.path.join(z3dir, name)
+                dst = os.path.join(dest, name)
+                if not os.path.isfile(src):
+                    continue
+                if (not os.path.isfile(dst)
+                        or os.path.getsize(dst) != os.path.getsize(src)):
+                    shutil.copy2(src, dst)
+            if os.path.isfile(os.path.join(dest, "z3.exe")):
+                return dest
+        except OSError:
+            pass
+        return z3dir
 
     # --- path translation (Windows host <-> Cygwin Verilator) -------------
     _WIN_PATH_RE = _WIN_PATH_RE

@@ -1,0 +1,195 @@
+/* ============================================================================
+ * SystemVerilogStudio
+ * Copyright (c) 2026 Simon. All Rights Reserved By Simon.
+ * Author: Simon
+ * Version: 0.1.0
+ * Developed: 2026-12
+ * Contact: QQ 1470240938
+ * License: Non-commercial use only. Commercial use requires permission.
+ * Notice: Developed with the assistance of AI. Development is in progress.
+ * ==========================================================================
+ * theme.css — 2026-12-20 UI polish layer: refined workbench chrome, welcome
+ * actions, status-bar quick actions, language selector and unified controls.
+ * Loaded after styles.css / dock.css so it only layers on top.
+ * ========================================================================== */
+:root {
+  --sv-radius: 6px;
+  --sv-radius-sm: 4px;
+  --sv-elev: 0 10px 30px rgba(0, 0, 0, .45);
+  --sv-transition: 120ms ease;
+}
+html, body {
+  font-family: "Segoe UI Variable Text", "Segoe UI", -apple-system, "Inter",
+    "Noto Sans", "Noto Sans SC", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Menu bar */
+#menubar {
+  height: 34px;
+  background: linear-gradient(180deg, #3c3c3c 0%, #333335 100%);
+  border-bottom: 1px solid #1f1f1f;
+}
+.menu-btn {
+  height: 34px; padding: 0 11px; border-radius: 4px; margin: 0 1px;
+  transition: background var(--sv-transition), color var(--sv-transition);
+  letter-spacing: .1px;
+}
+.menu-btn:hover { background: rgba(255, 255, 255, .10); }
+.menu-btn.active { background: rgba(0, 127, 212, .28); border-bottom: 2px solid #4daafc; }
+.cmd-center {
+  height: 24px; min-width: 240px; max-width: 440px; padding: 0 12px;
+  border: 1px solid #4a4a4d; border-radius: 6px;
+  background: #2b2b2e; color: #d7d7d7;
+  transition: border-color var(--sv-transition), background var(--sv-transition);
+}
+.cmd-center:hover { background: #313135; border-color: #5a5a5e; }
+.cmd-center-hint { color: #8a8a8a; font-size: 11px; }
+.menu-title-right { opacity: .75; }
+
+/* Menus */
+.menu-dropdown, .menu-submenu {
+  background: #252526; border: 1px solid #454548; border-radius: var(--sv-radius);
+  box-shadow: var(--sv-elev); padding: 5px 0;
+}
+.menu-item {
+  padding: 6px 26px 6px 14px; border-radius: 0; margin: 0 4px;
+  transition: background var(--sv-transition), color var(--sv-transition);
+}
+.menu-item:hover { background: #094771; }
+.menu-separator { background: #3a3a3d; margin: 5px 10px; }
+
+/* Activity bar */
+#activitybar { background: #2b2b2e; border-right: 1px solid #1f1f1f; }
+.act, .act-gear {
+  border-radius: 8px; margin: 2px 6px; width: 36px; height: 36px;
+  transition: color var(--sv-transition), background var(--sv-transition);
+}
+.act:hover, .act-gear:hover { background: rgba(255, 255, 255, .08); color: #fff; }
+.act.active { background: rgba(77, 170, 252, .18); color: #fff; }
+.act.active::before {
+  left: auto; right: -6px; top: 7px; bottom: 7px; width: 3px;
+  border-radius: 2px; background: #4daafc;
+}
+
+/* Sidebar */
+.sidebar { background: #232324; border-right: 1px solid #1a1a1b; }
+.sidebar-header { letter-spacing: .8px; color: #c7c7c7; }
+.sb-section-title { transition: background var(--sv-transition); }
+.sb-section-title:hover { background: rgba(255, 255, 255, .05); }
+.tnode { height: 24px; border-radius: 4px; margin: 0 4px; padding-right: 6px; }
+.tnode:hover { background: #2d3033; }
+.search-box {
+  border-radius: var(--sv-radius-sm); background: #1e1e1f; border: 1px solid #3a3a3d;
+  transition: border-color var(--sv-transition), box-shadow var(--sv-transition);
+}
+.search-box:focus-within { border-color: #4daafc; box-shadow: 0 0 0 2px rgba(77, 170, 252, .16); }
+
+/* Tabs & breadcrumbs */
+.tabs { background: #232324; border-bottom: 1px solid #1a1a1b; }
+.tab {
+  border-right: 1px solid #1a1a1b; border-top: 2px solid transparent;
+  transition: background var(--sv-transition), color var(--sv-transition);
+}
+.tab:hover { background: #2a2a2c; color: #d0d0d0; }
+.tab.active { border-top-color: #4daafc; background: var(--bg-editor); }
+.breadcrumbs { background: #1e1e1e; border-bottom: 1px solid #191919; }
+
+/* Buttons & form controls */
+.codicon-btn {
+  border-radius: var(--sv-radius-sm);
+  transition: background var(--sv-transition), border-color var(--sv-transition);
+}
+.codicon-btn:hover { background: #3a3a3d; }
+.codicon-btn.primary { background: #0e639c; border-color: #1177bb; }
+.codicon-btn.primary:hover { background: #1177bb; }
+input[type="text"], input[type="number"], select, textarea {
+  font-family: inherit;
+  border-radius: var(--sv-radius-sm) !important;
+  transition: border-color var(--sv-transition), box-shadow var(--sv-transition);
+}
+input[type="text"]:focus, input[type="number"]:focus, select:focus, textarea:focus {
+  outline: none; border-color: #4daafc !important;
+  box-shadow: 0 0 0 2px rgba(77, 170, 252, .18);
+}
+.search-input, .search-ext {
+  background: #1e1e1f; border: 1px solid #3a3a3d; color: #e6e6e6;
+}
+
+/* Panel */
+#panel { background: #232324; border-top: 1px solid #1a1a1b; }
+.panel-tabs { background: #262627; border-bottom: 1px solid #1a1a1b; }
+.ptab { height: 30px; transition: color var(--sv-transition); }
+.ptab:hover { color: #fff; }
+.ptab.active { color: #fff; border-bottom: 2px solid #4daafc; }
+
+/* Welcome page */
+.welcome-page {
+  background: radial-gradient(1100px 520px at 50% 0%, #242a33 0%, #1e1e1e 55%, #1b1b1c 100%);
+}
+.welcome-content { max-width: 660px; padding: 24px; }
+.welcome-icon {
+  font-size: 58px !important; color: #4daafc;
+  filter: drop-shadow(0 8px 22px rgba(77, 170, 252, .25));
+}
+.welcome-content h1 {
+  font-size: 32px; letter-spacing: -.5px; font-weight: 300;
+  background: linear-gradient(90deg, #ffffff 0%, #b9d8ff 100%);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+.welcome-subtitle { color: #a3a3a8; margin-bottom: 10px; }
+.welcome-hint { color: #7d7d84; }
+.welcome-actions {
+  display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin: 18px 0 8px;
+}
+.welcome-btn {
+  padding: 9px 18px; border-radius: 8px; font-size: 13px; font-weight: 500;
+  background: #2d2d31; color: #e8e8e8; border: 1px solid #424247;
+  transition: transform var(--sv-transition), background var(--sv-transition), border-color var(--sv-transition);
+}
+.welcome-btn:hover { background: #38383d; border-color: #56565c; transform: translateY(-1px); }
+.welcome-btn.primary { background: linear-gradient(180deg, #1177bb 0%, #0e639c 100%); border-color: #1b8ad6; color: #fff; }
+.welcome-btn.primary:hover { background: linear-gradient(180deg, #1689d4 0%, #1177bb 100%); }
+.welcome-btn .codicon { font-size: 14px; }
+.welcome-recent {
+  margin-top: 22px; text-align: left;
+  background: rgba(255, 255, 255, .03); border: 1px solid rgba(255, 255, 255, .07);
+  border-radius: 10px; padding: 12px 12px 8px;
+}
+.welcome-recent-item { border-radius: 6px; transition: background var(--sv-transition); }
+.welcome-shortcuts { margin-top: 20px; color: #77777d; }
+
+/* Status bar */
+#statusbar {
+  height: 24px; padding: 0 10px;
+  background: linear-gradient(180deg, #0b7ad1 0%, #0067b4 100%);
+  border-top: 1px solid rgba(0, 0, 0, .35);
+  font-size: 12px;
+}
+#statusbar .sb-left, #statusbar .sb-right { gap: 12px; }
+.sb-status.error { color: #ffd7d0; }
+.sb-quick { display: inline-flex; align-items: center; gap: 2px; margin-left: 4px; }
+.sb-btn {
+  width: 22px; height: 20px; display: inline-flex; align-items: center; justify-content: center;
+  border: none; border-radius: 4px; background: rgba(255, 255, 255, .10);
+  color: #fff; font-size: 13px;
+  transition: background var(--sv-transition);
+}
+.sb-btn:hover { background: rgba(255, 255, 255, .24); }
+.sb-lang {
+  height: 18px; padding: 0 4px; font-size: 11px;
+  background: rgba(255, 255, 255, .14); color: #fff;
+  border: 1px solid rgba(255, 255, 255, .28); border-radius: 4px !important;
+  cursor: pointer;
+}
+.sb-lang option { background: #1e1e1e; color: #ddd; }
+
+/* Modals */
+.modal { background: rgba(0, 0, 0, .55); backdrop-filter: blur(2px); }
+.palette-box { border-radius: 10px; box-shadow: var(--sv-elev); border: 1px solid #454548; }
+.palette-box h3 { letter-spacing: -.2px; }
+.cfg-body label { line-height: 1.6; }
+
+/* Log & debug panes stay crisp monospace */
+.log-content, .dbg-line, .dbg-cmd, .rp-diff { font-family: var(--mono); }
+.log-content { line-height: 1.5; }

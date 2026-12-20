@@ -46,6 +46,7 @@ TOP_DIRS = [
     "benchmarks/gen",
     "packaging/pyinstaller/build",
     "packaging/pyinstaller/out",
+    ".pyinstaller-tmp",
     ".diag",
     ".pytest_cache",
     "svstudio.egg-info",

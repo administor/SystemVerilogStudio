@@ -172,5 +172,9 @@ def test_popout_uses_bus_and_stays_offline():
     assert "/api/pane/snapshot" in text and "/api/pane/event" in text
     assert "svstudio:pane-ready" in text and "svstudio:dock" in text
     assert "svstudio:closed" in text
-    for bad in ("http://", "https://", "<script src=", "@import", "url(http"):
+    for bad in ("http://", "https://", "@import", "url(http"):
         assert bad not in text, "popout leaked external resource: " + bad
+    # Local bundled scripts (i18n.js) are offline-safe; external ones are not.
+    import re
+    for src in re.findall(r'<script[^>]+src="([^"]+)"', text):
+        assert not re.match(r"^(https?:)?//", src), "external script: " + src

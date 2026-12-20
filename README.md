@@ -153,8 +153,26 @@ SystemVerilogStudio web    # 仅启动 Web 后端（默认 http://127.0.0.1:8765
 - **复杂度**：每个 scope（module/function/task/always 等）的圈复杂度、NLOC、嵌套深度、端口/参数数，按严重度着色 + 项目级汇总。
 - **波形与日志**：波形/log 左右分屏；波形支持 Verdi 式缩放/游标/读值，log 自动加载最近仿真结果。
 - **独立窗格**：任意窗格（资源管理器、编辑器、度量、推荐、类图、搜索、波形、日志、面板）可拖出为**真正独立的 OS 窗口**，也可点「嵌回主窗口」回到原位；跨窗口经同源 HTTP 消息总线同步（`INTERFACES.md §12.5`）。
+- **界面语言**：默认英文（English），支持 English / Deutsch / 中文。可在 `View → Language` 菜单、状态栏语言下拉或 `Preferences…` 中切换，选择持久化到全局设置（`/api/settings` 的 `language` 字段，默认 `"en"`）。
 
 > VSCode 中可直接执行命令面板 `SV Refactor: Open Studio`，会在侧边 Webview 内打开同一 Studio。
+
+### 发布版自测试（冻结 exe → 真实工程闭环）
+
+```bash
+# 用 dist/SystemVerilogStudio.exe 打开指定工程，验证：查看/编辑/编译/仿真/波形+日志/UI
+python scripts/release_selftest.py \
+  --project C:\Users\AI\WorkBuddy\Claw\svstudio-tests\axi4-verification
+```
+
+脚本通过冻结发布程序的 HTTP API 与真实浏览器（Playwright）完成端到端验收，
+报告写入 `deliverables/software-company/<date>/release-selftest.json`，EXIT 0 表示全部通过。
+大型 UVM 工程可在 `.svproject.json` 的 `sim_params` 中配置两阶段增量构建：
+`gen_dir`（暂存生成目录）、`makefile`（项目 makefile，如单次响应文件归档规则）、`make_skip_deps`，
+以及 `verilator_root`（固定 VERILATOR_ROOT，避免 frozen `_MEI*` 路径变化触发重新编译）。
+
+> Windows 发布版采用 console 子系统：Cygwin/Verilator 工具链（编译、仿真、z3 求解器）需要控制台宿主才能正常派生子进程；
+> 双击启动时仍会打开原生窗口（同时保留一个控制台窗口）。
 
 ### Windows 独立 exe（双击即开，免装 Python）
 

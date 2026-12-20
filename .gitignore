@@ -57,6 +57,8 @@ node_modules/
 .svrefactor_history.db
 demo/.svrefactor_history.db
 .svstudio_history.db
+svstudio-selftest.json
+svstudio-doctor.txt
 
 # --- IDE (local editor config not part of the source distro) ---
 .idea/

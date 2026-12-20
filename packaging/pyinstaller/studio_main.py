@@ -122,7 +122,19 @@ def _inject_z3() -> Optional[str]:
     if z3dir not in parts:
         os.environ["PATH"] = z3dir + os.pathsep + os.environ.get("PATH", "")
     if _is_bundled_z3(z3):
-        os.environ["VERILATOR_SOLVER"] = z3
+        # Windows: prefer the `z3` wrapper script next to z3.exe (unbuffered
+        # stdout + CR stripping for Cygwin Verilator's pipe protocol). Pinning
+        # VERILATOR_SOLVER to the raw .exe bypasses the wrapper and fails.
+        wrapper = os.path.join(z3dir, "z3") if os.name == "nt" else ""
+        if wrapper and os.path.isfile(wrapper):
+            cur = os.environ.get("VERILATOR_SOLVER", "")
+            try:
+                if cur and os.path.normcase(os.path.abspath(cur)) == os.path.normcase(z3):
+                    os.environ.pop("VERILATOR_SOLVER", None)
+            except (OSError, ValueError):
+                pass
+        else:
+            os.environ["VERILATOR_SOLVER"] = z3
     return z3
 
 

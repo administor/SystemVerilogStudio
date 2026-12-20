@@ -231,9 +231,11 @@ def test_popout_page_is_offline_and_self_contained():
     assert "svstudio:dock" in text
     assert "pw-dock" in text
     assert "/api/pane/snapshot" in text and "/api/pane/event" in text
-    # No CDN / external script.
-    for bad in FORBIDDEN:
+    # No CDN / external script (local bundled i18n.js is allowed).
+    for bad in ("http://", "https://", "@import", "url(http"):
         assert bad not in text
+    for src in re.findall(r'<script[^>]+src="([^"]+)"', text):
+        assert not re.match(r"^(https?:)?//", src), "external script: " + src
 
 
 def test_dock_module_exposes_public_contract():

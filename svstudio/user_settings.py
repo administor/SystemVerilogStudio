@@ -56,6 +56,10 @@ class UserSettings:
     vim_default_on: bool = False
     # Global default simulator adapter id ("" -> per-project / auto-pick).
     default_simulator: str = ""
+    # UI language: en (default) | de | zh.
+    language: str = "en"
+
+    SUPPORTED_LANGUAGES = ("en", "de", "zh")
 
     @staticmethod
     def path_for() -> str:
@@ -81,12 +85,16 @@ class UserSettings:
                 data = json.load(fh)
         except (OSError, ValueError):
             return cls()
+        lang = str(data.get("language", "en") or "en").lower()
+        if lang not in cls.SUPPORTED_LANGUAGES:
+            lang = "en"
         return cls(
             version=data.get("version", "0.1.0"),
             theme=data.get("theme", "vs-dark"),
             font_size=int(data.get("font_size", 13)),
             vim_default_on=bool(data.get("vim_default_on", False)),
             default_simulator=data.get("default_simulator", ""),
+            language=lang,
         )
 
     def apply_update(self, patch: Dict[str, Any]) -> None:
@@ -94,6 +102,10 @@ class UserSettings:
         for key in ("theme", "default_simulator"):
             if key in patch and patch[key] is not None:
                 setattr(self, key, patch[key])
+        if patch.get("language") is not None:
+            lang = str(patch["language"]).strip().lower()
+            if lang in self.SUPPORTED_LANGUAGES:
+                self.language = lang
         if patch.get("font_size") is not None:
             try:
                 self.font_size = int(patch["font_size"])

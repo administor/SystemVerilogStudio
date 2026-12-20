@@ -391,3 +391,64 @@ def test_bundled_verilator_runtime_env_ordering():
         for real_bin in a._cygwin_bin_candidates():
             if real_bin in entries:
                 assert entries.index(real_bin) < entries.index(fallback)
+
+
+# --- incremental build cache ------------------------------------------------
+def test_incremental_build_cache_round_trip(tmp_path):
+    """An unchanged build stamp turns compile into an instant cache hit; a
+    different signature or a missing artifact misses."""
+    a = VerilatorSimulatorAdapter(path="verilator")
+    mdir = tmp_path / "obj"
+    mdir.mkdir()
+    prefix = "top"
+    artifact = mdir / ("top.exe" if os.name == "nt" else "top")
+    artifact.write_bytes(b"binary")
+    to_host = lambda p: p
+    a._write_build_stamp("sig-1", str(mdir), prefix, str(artifact), to_host)
+    r = a._cached_build("sig-1", str(mdir), prefix, to_host,
+                        ["verilator", "--binary"], {})
+    assert r is not None and r.ok
+    assert r.data["cached"] is True
+    assert r.data["artifact"] == str(artifact)
+    assert r.data["runnable"] is True
+    # Changed sources (different signature) -> rebuild.
+    assert a._cached_build("sig-2", str(mdir), prefix, to_host, [], {}) is None
+    # Deleted artifact -> rebuild.
+    artifact.unlink()
+    assert a._cached_build("sig-1", str(mdir), prefix, to_host, [], {}) is None
+
+
+def test_build_signature_changes_with_source_content(tmp_path):
+    a = VerilatorSimulatorAdapter(path="verilator")
+    src = tmp_path / "top.sv"
+    src.write_text("module top; endmodule\n", encoding="utf-8")
+    opts = {"incdirs": [], "uvm_home": ""}
+    cmd = ["verilator", "--binary", "--Mdir", str(tmp_path / "obj")]
+    sig1 = a._build_signature(cmd, [str(src)], opts, "verilator",
+                              str(tmp_path), lambda p: p)
+    src.write_text("module top; wire x; endmodule\n", encoding="utf-8")
+    sig2 = a._build_signature(cmd, [str(src)], opts, "verilator",
+                              str(tmp_path), lambda p: p)
+    assert sig1 != sig2
+
+
+def test_sync_generated_preserves_identical_file_mtime(tmp_path):
+    """Incremental UVM builds depend on unchanged generated files keeping
+    their old timestamps so cached .o objects stay valid."""
+    gen = tmp_path / "gen"
+    obj = tmp_path / "obj"
+    gen.mkdir()
+    obj.mkdir()
+    (gen / "same.cpp").write_text("// identical\n", encoding="utf-8")
+    (obj / "same.cpp").write_text("// identical\n", encoding="utf-8")
+    old = 1700000000  # far in the past
+    os.utime(obj / "same.cpp", (old, old))
+    (gen / "changed.cpp").write_text("// new content\n", encoding="utf-8")
+    (obj / "changed.cpp").write_text("// old content\n", encoding="utf-8")
+    (gen / "added.h").write_text("#pragma once\n", encoding="utf-8")
+
+    changed = VerilatorSimulatorAdapter._sync_generated(str(gen), str(obj))
+    assert changed == 2
+    assert int(os.path.getmtime(obj / "same.cpp")) == old
+    assert (obj / "changed.cpp").read_text() == "// new content\n"
+    assert (obj / "added.h").read_text() == "#pragma once\n"

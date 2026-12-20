@@ -146,8 +146,11 @@ def test_dock_and_popout_assets_are_linked_and_offline():
     pop = (web / "popout.html").read_text(encoding="utf-8")
     assert "svstudio:dock" in pop and "pw-dock" in pop
     assert "/api/pane/snapshot" in pop and "/api/pane/event" in pop
-    for bad in ("http://", "https://", "<script src=", "@import"):
+    for bad in ("http://", "https://", "@import", "//cdn"):
         assert bad not in pop, "popout leaked external resource: " + bad
+    # Local bundled scripts are allowed (i18n.js); external script src is not.
+    for src in re.findall(r'<script[^>]+src="([^"]+)"', pop):
+        assert not re.match(r"^(https?:)?//", src), "external script: " + src
 
 
 def test_activity_bar_badges_and_sidebar_icon_buttons_are_gone():
@@ -175,3 +178,28 @@ def test_waveform_html_is_interactive_and_offline():
     assert 'id="wave-data"' in page
     for bad in ("http://", "https://", "<script src=", "@import"):
         assert bad not in page
+
+
+def test_i18n_default_english_supports_german_and_chinese():
+    """UI language defaults to English, switchable between en/de/zh."""
+    web = REPO_ROOT / "svstudio" / "web"
+    js = (web / "i18n.js").read_text(encoding="utf-8")
+    assert 'SUPPORTED = ["en", "de", "zh"]' in js
+    assert 'DEFAULT_LANG = "en"' in js
+    assert '"menu.project": ["Project", "Projekt", "项目"]' in js
+    idx = (web / "index.html").read_text(encoding="utf-8")
+    assert '<html lang="en">' in idx
+    assert 'src="i18n.js"' in idx
+    assert 'id="sbLangQuick"' in idx
+    assert 'href="theme.css"' in idx
+
+
+def test_language_setting_backend_default_english():
+    from svstudio.user_settings import UserSettings
+    assert UserSettings().language == "en"
+    s = UserSettings()
+    for lang in ("de", "zh", "en"):
+        s.apply_update({"language": lang})
+        assert s.language == lang
+    s.apply_update({"language": "nope"})
+    assert s.language == "en"

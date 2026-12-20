@@ -1,0 +1,21 @@
+#!/bin/sh
+# ============================================================================
+# SystemVerilogStudio — z3 wrapper for Cygwin Verilator (Windows host)
+# Copyright (c) 2026 Simon. All Rights Reserved By Simon.
+#
+# Verilator 5.030 (Cygwin build) talks to the solver over a long-lived pipe and
+# compares answers with an exact "sat"/"unsat" match. Two Windows-z3 quirks
+# break that protocol:
+#   * stdbuf -o0 : stop z3 from block-buffering stdout to the pipe (otherwise
+#                  Verilator's getline deadlocks waiting for a reply)
+#   * sed -u     : strip the trailing CR that the native Windows z3 emits
+#                  (a CR would make "sat\r" != "sat")
+# The wrapper resolves z3.exe next to itself, so it works for the bundled copy
+# and for any copy placed on PATH.
+# ============================================================================
+here="$(dirname "$0")"
+if command -v stdbuf >/dev/null 2>&1 && command -v sed >/dev/null 2>&1; then
+    # shellcheck disable=SC2086
+    exec stdbuf -o0 "$here/z3.exe" --in | sed -u 's/\r$//'
+fi
+exec "$here/z3.exe" --in

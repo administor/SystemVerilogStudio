@@ -369,6 +369,12 @@ class StudioApp:
         if self._suite is None:
             self.build_suite()
         _webapp._SUITE = self._suite
+        # Projects opened later over HTTP (/api/open) must keep the
+        # tools.toml-resolved adapters (UVM home, simulator path, ...).
+        # Keep a reference so shutdown() can unregister it (otherwise a
+        # stopped StudioApp's factory leaks into later webapp users/tests).
+        self._suite_factory = lambda root: self.build_suite(root=root).suite()
+        _webapp.set_suite_factory(self._suite_factory)
         self._server = run_webapp(host, port, open_browser=open_browser)
         return self._server
 
@@ -432,6 +438,16 @@ class StudioApp:
                 self.sync.close()
             except Exception:
                 pass
+        # Release the webapp suite factory if it still belongs to this app.
+        factory = getattr(self, "_suite_factory", None)
+        if factory is not None:
+            try:
+                import svstudio.webapp as _webapp
+                if getattr(_webapp, "_SUITE_FACTORY", None) is factory:
+                    _webapp.set_suite_factory(None)
+            except Exception:
+                pass
+            self._suite_factory = None
 
     # --- introspection ---------------------------------------------------
     def status(self) -> Dict[str, Any]:

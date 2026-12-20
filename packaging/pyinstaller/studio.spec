@@ -74,6 +74,11 @@ for _name, _src in _uvm_sources.items():
 _z3_src = os.path.join(ROOT, "svstudio", "vendor", "z3", "z3.exe")
 if os.path.isfile(_z3_src):
     datas += [(_z3_src, os.path.join("svstudio", "vendor", "z3"))]
+# Cygwin Verilator needs the `z3` wrapper (unbuffered stdout + CR stripping)
+# next to z3.exe; ship it too.
+_z3_wrapper = os.path.join(ROOT, "svstudio", "vendor", "z3", "z3")
+if os.path.isfile(_z3_wrapper):
+    datas += [(_z3_wrapper, os.path.join("svstudio", "vendor", "z3"))]
 
 # --- self-test fixtures (so the frozen binary can run --selftest) ---------
 # Only the five small files the acceptance chain needs are bundled as real
@@ -144,6 +149,21 @@ a = Analysis(
     noarchive=False,
 )
 
+# PyInstaller analyses the bundled Cygwin-built verilator_includer/z3/tools and
+# hoists their Cygwin DLL dependencies (cygwin1.dll, ...) to the _MEIPASS ROOT
+# next to the PyInstaller-added DLL directory. Windows then loads *that*
+# cygwin1.dll into every Cygwin child process we spawn (Verilator, the compiled
+# testbench, ...), making those processes resolve their Cygwin root to the
+# temporary _MEI* directory -- `system(make)`, popen() and solver spawns then
+# fail with exit status 127. Keep only the copies inside
+# svstudio/tools/win/cygwin/ (used purely as a DLL fallback via PATH); drop the
+# root-level duplicates so launched Cygwin binaries use the host's Cygwin runtime
+# when present (and fall back to PATH when not).
+_CYGWIN_ROOT_DUPS = {"cygwin1.dll", "cygiconv-2.dll", "cygintl-8.dll"}
+a.binaries = [e for e in a.binaries
+              if not (os.path.dirname(e[0]) == ""
+                      and os.path.basename(e[0]).lower() in _CYGWIN_ROOT_DUPS)]
+
 pyz = PYZ(a.pure, a.zipped_data, cipher=block_cipher)
 
 if plat == "darwin":
@@ -181,7 +201,16 @@ if plat == "darwin":
         },
     )
 else:
-    # Windows / Linux: a single GUI executable (no console window).
+    # Windows / Linux: single executable. On Windows a console subsystem is
+    # REQUIRED whenever the app drives Cygwin/MSYS toolchains (Verilator's
+    # internal make, the Cygwin-built simulator spawning its z3 solver, ...):
+    # a GUI-subsystem (console=False) parent cannot drive great-grandchild
+    # Cygwin spawns -- `system(make)` / popen fail with exit status 127.
+    # The native window still opens as usual; the console window is the
+    # price of the toolchain working in the frozen build.
+    _exe_name = os.environ.get("SVSTUDIO_EXE_NAME") or "SystemVerilogStudio"
+    _console = (sys.platform.startswith("win")
+                or os.environ.get("SVSTUDIO_CONSOLE_SUBSYSTEM") == "1")
     exe = EXE(
         pyz,
         a.scripts,
@@ -189,14 +218,14 @@ else:
         a.zipfiles,
         a.datas,
         [],
-        name="SystemVerilogStudio",
+        name=_exe_name,
         debug=False,
         bootloader_ignore_signals=False,
         strip=False,
         upx=True,
         upx_exclude=[],
         runtime_tmpdir=None,
-        console=False,
+        console=_console,
         disable_windowed_traceback=False,
         target_arch=None,
         codesign_identity=None,

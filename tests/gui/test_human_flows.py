@@ -93,13 +93,15 @@ def test_rename_flow(page, studio_server):
     page.wait_for_selector("#refactorPreview:not(.hidden)", timeout=15000)
     page.click("#refactorPreviewApply")
 
-    # The status bar should report a successful cross-file rename.
+    # The status bar should report a successful cross-file rename (default UI
+    # language is English; Chinese is still available via the language switch).
     page.wait_for_function(
-        "document.querySelector('#sbStatus')?.innerText.includes('重命名完成')",
+        "(() => { const s = document.querySelector('#sbStatus')?.innerText || ''; "
+        "return s.includes('Rename complete') || s.includes('重命名完成'); })()",
         timeout=15000,
     )
     status = page.inner_text("#sbStatus")
-    assert "重命名完成" in status
+    assert "Rename complete" in status or "重命名完成" in status
 
 
 def test_vim_toggle(page, studio_server):
