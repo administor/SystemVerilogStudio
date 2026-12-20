@@ -1,2 +1,5 @@
-verilated.mk
-verilated_config.h
+# verilated.mk and verilated_config.h are generated at Verilator build time,
+# but SVStudio ships a prebuilt binary, so the configured copies ARE source
+# for the bundled tree (without them a fresh clone cannot drive --binary).
+!verilated.mk
+!verilated_config.h

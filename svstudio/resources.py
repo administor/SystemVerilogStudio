@@ -185,7 +185,12 @@ def tools_dir(platform: Optional[str] = None) -> str:
 def _inside_dev_root(path: str) -> bool:
     """True only when *path* really lives under the development root."""
     try:
-        return os.path.commonpath([os.path.abspath(path), dev_root()]) == dev_root()
+        # normcase: on Windows ``sys.prefix`` may carry a drive letter with a
+        # different case ("C:\\...") than the path derived from __file__
+        # ("c:\\..."); a raw commonpath comparison treats those as unequal.
+        root = os.path.normcase(dev_root())
+        target = os.path.normcase(os.path.abspath(path))
+        return os.path.commonpath([target, root]) == root
     except (ValueError, OSError):
         # Different drives on Windows, or a relative/empty path: not contained.
         return False

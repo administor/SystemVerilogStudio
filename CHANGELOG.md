@@ -6,6 +6,13 @@ All notable changes to SVStudio are documented here. The format is based on
 
 ## [Unreleased]
 
+### 2026-12-20 — 内置 Verilator 完整编译修复 + Windows 路径判定 + 目录清理
+- **内置 Verilator wrapper 补齐**：`svstudio/tools/win/` 增加 `bin/verilator_includer`；Cygwin 运行时 DLL（`cygwin1.dll` / `cygiconv-2.dll` / `cygintl-8.dll`）移入 `cygwin/` 子目录。此前 DLL 与 `verilator_bin.exe` 同目录会让 Cygwin 把 root 误判为 `svstudio/tools`，二进制内部 `system(make)` 返回 127，内置 Verilator 只能降级 `--lint-only`；现在源码模式与冻结版对 `svstudio/tools/win` 的 Verilator 均可真编译 + 真仿真产出可执行文件与 VCD（无 Cygwin 工具的纯净机器仍诚实降级 `--lint-only`）。
+- **`verilator_runtime`**：`_verilator_env` 将内置 `cygwin/` 目录排在系统 Cygwin `bin` 之后（已装 Cygwin 时用系统 DLL 保持正确 root，纯净机器回退内置 DLL）；`_needs_cygwin_paths` 识别 `cygwin/cygwin1.dll` 布局。
+- **`resources._inside_dev_root`**：比较前统一 `normcase`，修复 Windows 上 `sys.prefix`（`C:\...`）与 `__file__` 派生路径（`c:\...`）盘符大小写不一致导致 `dependency_manifest()` 误报依赖逃逸、`test_dependency_manifest_reports_only_development_root_paths` 失败的问题。
+- **仓库目录清理**：`.gitignore` 的 `overview.md` 改为 `/overview.md`（不再误伤 `docs/OVERVIEW.md`）；移除旧的 `svrefactor-0.1.0.vsix` 与 `tests/smoke/` 下的调试草稿文件；重新打包 VSCode 扩展为 `svstudio-0.1.0.vsix`（与 README 一致）；补跟踪内置 Verilator 必需的 `include/verilated.mk` 与 `verilated_config.h`（fresh clone 可用）；`scripts/clean_temp.py` 覆盖 `.vvp`、`_e2e_out`、`benchmarks/gen`、PyInstaller `build/` 等残留。
+- **测试**：`test_regress_async_lifecycle_and_stop` 的终态轮询窗口由 16s 放宽到 60s（内置 Verilator 真编译后异步回归不再瞬时完成）。
+
 ### 2026-12-05 — 文档真相源校正 + 占位清零 + 提取粒度扩展
 - **文档校正**：`docs/ROADMAP.md` §0/§3 刷新为 2026-12-05 真实状态（历史「❌未做」的 Vim/Sim/Lint/Git/CI/AI Chat 等均已落地）；`README.md` 统一 `SystemVerilogStudio` 产品名与命令名，补齐交互波形/独立窗格/四证闸门能力；`CHANGELOG.md` 补录 11-15 两批事实。
 - **提取粒度**：新增 `POST /api/extract_module` / `POST /api/extract_port`（契约 `INTERFACES.md §4.1`），引擎层 `SVEngine.extract_module` / `extract_port` 做 best-effort 端口/方向推断并返回逐端口 reason；高层 `refactor.py` 与 `rename_at` 同构（写盘 + undo）；前端命令面板/菜单提供入口与 before/after 预览。

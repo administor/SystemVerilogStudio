@@ -43,21 +43,33 @@ ROOT = Path(__file__).resolve().parent.parent
 # Exact top-level directories to wipe (relative to ROOT).
 TOP_DIRS = [
     "build",
+    "benchmarks/gen",
+    "packaging/pyinstaller/build",
     "packaging/pyinstaller/out",
     ".diag",
     ".pytest_cache",
     "svstudio.egg-info",
     "svstudio-0.1.0",
+    # Questa/ModelSim work library generated inside the uart_uvm fixture
+    "svstudio/selftest/fixtures/uart_uvm/env",
 ]
 
 # Basename globs for temp directories (matched recursively).
-TEMP_DIR_GLOBS = ["_vobj", "_vobj_check", "*_obj_dir", "__pycache__", ".pytest-tmp*"]
+TEMP_DIR_GLOBS = ["_vobj", "_vobj_check", "*_obj_dir", "__pycache__",
+                  ".pytest-tmp*", "_e2e_out"]
 
 # Filename globs for temp files (matched recursively).
-TEMP_FILE_GLOBS = ["*.o", "*.gch", "*.vcd", "*.fst", "*.pyc", "*.log"]
+TEMP_FILE_GLOBS = ["*.o", "*.gch", "*.vcd", "*.fst", "*.pyc", "*.log", "*.vvp"]
 
-# Stray files that may sit at the repo root.
-STRAY_FILES = ["dump.vcd", ".build.log", ".exe-run.log"]
+# Stray scratch files (relative to ROOT).
+STRAY_FILES = [
+    "dump.vcd", ".build.log", ".exe-run.log",
+    "docs/user-manual/regress_out.json",
+    "packaging/demo/.svrefactor_history.db",
+    "tests/smoke/fakecheck.js",
+    "tests/smoke/menu-test.html",
+    "svstudio/selftest/uvm/tests/10resources/99Mantis_fixes/3416/simv.log.au.vcs",
+]
 
 # Always protected: never scanned or deleted.
 PROTECTED_PREFIXES = ["deliverables", ".git", "svstudio/thirdparty"]

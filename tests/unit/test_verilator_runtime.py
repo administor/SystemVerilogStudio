@@ -351,3 +351,43 @@ def test_bundled_verilator_compile_elaborates_via_fallback():
         assert r.ok, r.stderr
         assert r.data.get("elaborated") is True
         assert r.data.get("artifact") == ""
+
+
+# --- bundled Verilator Cygwin runtime layout --------------------------------
+@pytest.mark.skipif(os.name != "nt", reason="bundled Verilator is Windows-only")
+def test_bundled_cygwin_dlls_are_not_next_to_the_binary():
+    """cygwin1.dll beside verilator_bin.exe hijacks Cygwin's root detection.
+
+    Cygwin derives its root from the directory holding cygwin1.dll. Loaded
+    from ``svstudio/tools/win/`` it picks ``svstudio/tools`` as root, so its
+    internal ``system(make ...)`` cannot find /bin/sh and every --binary
+    build dies with ``returned unexpected value of 127``. The DLLs therefore
+    live in a ``cygwin/`` subdirectory kept off the executable directory.
+    """
+    tools = _repo_tools_dir()
+    if not os.path.isfile(os.path.join(tools, "verilator_bin.exe")):
+        pytest.skip("bundled verilator_bin.exe not present")
+    assert not os.path.isfile(os.path.join(tools, "cygwin1.dll"))
+    assert os.path.isfile(os.path.join(tools, "cygwin", "cygwin1.dll"))
+    # verilated.mk invokes $(VERILATOR_ROOT)/bin/verilator_includer
+    assert os.path.isfile(os.path.join(tools, "bin", "verilator_includer"))
+
+
+@pytest.mark.skipif(os.name != "nt", reason="bundled Verilator is Windows-only")
+def test_bundled_verilator_runtime_env_ordering():
+    """Bundled binary gets Cygwin path dialect; the bundled DLL fallback dir
+    sits *after* real Cygwin bins so an installed Cygwin's cygwin1.dll (with
+    the right root) wins when present."""
+    a = VerilatorSimulatorAdapter(path="verilator")
+    if not a._bundled_tools_dir():
+        pytest.skip("bundled verilator_bin.exe not present")
+    assert a._needs_cygwin_paths() is True
+    entries = a._verilator_env(["verilator", "--binary"])["PATH"].split(os.pathsep)
+    tools = _repo_tools_dir()
+    assert tools in entries
+    fallback = os.path.join(tools, "cygwin")
+    if os.path.isdir(fallback):
+        assert fallback in entries
+        for real_bin in a._cygwin_bin_candidates():
+            if real_bin in entries:
+                assert entries.index(real_bin) < entries.index(fallback)

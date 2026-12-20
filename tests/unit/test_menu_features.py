@@ -243,9 +243,11 @@ def test_regress_async_lifecycle_and_stop(tmp_path):
         # unknown job -> 404
         assert _status_code(base, "/api/regress_status?job=nope") == 404
 
-        # poll until the job reaches a terminal state
+        # poll until the job reaches a terminal state. With the bundled
+        # Verilator doing a real --binary compile (~20s on Windows) the old
+        # 16s window was too tight; allow up to 60s.
         final = None
-        for _ in range(80):
+        for _ in range(300):
             s = _get(base, f"/api/regress_status?job={job_id}")
             if s.get("status") in ("done", "cancelled", "error"):
                 final = s
@@ -276,7 +278,7 @@ def test_regress_stop_running_job(tmp_path):
         rstop = _post(base, "/api/regress_stop", {"job_id": job_id})
         assert rstop.get("ok") is True, rstop
         # the cancel flag is honored: result carries cancelled=true once done
-        for _ in range(80):
+        for _ in range(300):
             s = _get(base, f"/api/regress_status?job={job_id}")
             if s.get("status") in ("done", "cancelled", "error"):
                 assert s["result"] is None or s["result"].get("cancelled") is True or s["status"] in ("done", "cancelled")

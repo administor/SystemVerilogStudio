@@ -25,7 +25,7 @@
 
 | 平台 | 目录 | 状态 |
 |---|---|---|
-| `win/` | `verilator_bin.exe` + `include/` + 3 个 Cygwin DLL | ⚠️ **不完整**：缺 `bin/verilator_includer` 等 wrapper，`verilated.mk` 调它们会导致 `system(make)` 返回 127，冻结版只能降级 `--lint-only` |
+| `win/` | `verilator_bin.exe` + `include/` + `bin/verilator_includer` + `cygwin/`（3 个 DLL） | ✅ **完整编译**（本机有 Cygwin g++/make 时）：Cygwin DLL 放在 `cygwin/` 子目录而非 exe 同目录，避免 Cygwin 把 root 误判为 `svstudio/tools` 导致 `system(make)` 返回 127；无 Cygwin 工具的机器自动降级 `--lint-only` |
 | `linux/` | 仅 README | 待在 Linux 构建机填充 |
 | `darwin/` | 仅 README | 待在 macOS 构建机填充 |
 

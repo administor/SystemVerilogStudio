@@ -196,7 +196,23 @@ class VerilatorRuntimeMixin:
             # not pinned one explicitly.
             bundled = self._bundled_tools_dir()
             if bundled and self._may_autodiscover():
-                bins = [bundled] + [b for b in bins if b != bundled]
+                # The bundled Cygwin DLLs live in a ``cygwin/`` subdirectory,
+                # NOT next to verilator_bin.exe. Windows resolves DLLs from
+                # the executable's own directory first, and a cygwin1.dll
+                # loaded from there makes Cygwin compute its root as
+                # ``svstudio/tools`` -- so system() cannot find /bin/sh and
+                # every --binary build dies with "returned unexpected value
+                # of 127". Putting the DLL dir later on PATH lets an installed
+                # Cygwin provide its own runtime (correct root -> full build)
+                # while a clean host still falls back to the bundled DLLs.
+                # Order matters: the bundled dir (for scripts/include), then
+                # the real Cygwin bins (DLLs win when installed), and only
+                # then the bundled DLL fallback dir.
+                dll_dir = os.path.join(bundled, "cygwin")
+                extra = [bundled] + list(bins)
+                if os.path.isdir(dll_dir) and dll_dir not in extra:
+                    extra.append(dll_dir)
+                bins = extra
                 if "VERILATOR_ROOT" not in env:
                     cfg_root = getattr(self, "verilator_root", None)
                     env["VERILATOR_ROOT"] = (
@@ -252,10 +268,12 @@ class VerilatorRuntimeMixin:
             resolved = os.path.abspath(resolved).lower()
         except (OSError, ValueError):
             return False
+        binary_dir = os.path.dirname(resolved)
         return any(
             resolved.startswith(os.path.abspath(r).lower() + os.sep)
             for r in self._cygwin_roots()
-        ) or os.path.isfile(os.path.join(os.path.dirname(resolved), "cygwin1.dll"))
+        ) or os.path.isfile(os.path.join(binary_dir, "cygwin1.dll")) \
+            or os.path.isfile(os.path.join(binary_dir, "cygwin", "cygwin1.dll"))
 
     def _host_to_tool(self, p: str) -> str:
         """Host path -> the form the resolved Verilator expects."""
