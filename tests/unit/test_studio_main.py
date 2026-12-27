@@ -13,6 +13,8 @@ single ``StudioApp`` composition root and share its exact ``SVStudio`` with
 the HTTP backend (same spine as CLI / LSP). This is the contract that makes
 ``studio_main.main`` route through ``StudioApp`` — proven here without the exe.
 """
+import threading
+
 import svstudio.webapp as _webapp
 from svstudio.app import StudioApp
 
@@ -40,6 +42,9 @@ def test_desktop_boot_shares_studioapp_suite():
             .init_sync()
         )
         server = app.start_server(host="127.0.0.1", port=_free_port())
+        # shutdown() waits for serve_forever to finish, so the server has to
+        # actually be serving - otherwise the wait never ends.
+        threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
             # The HTTP backend must serve the very same suite instance the
             # composition root built -> single source of truth for tool

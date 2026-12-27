@@ -112,7 +112,8 @@ def test_entrypoint_exposes_expected_cli_flags(entry):
     for flag in ("--root", "--port", "--no-window", "--version",
                  "--doctor", "--tools-toml", "--write-config"):
         assert flag in src, f"{flag} disappeared from the frozen entry point"
-    assert "desktop.launch" in src, "native window must go through desktop.launch"
+    assert "desktop.open_window" in src, \
+        "the frozen build must use the tiered window launcher"
 
 
 def test_free_port_returns_a_bindable_port(entry):
@@ -356,3 +357,84 @@ def test_doctor_reports_a_bundled_z3(entry, monkeypatch, tmp_path):
     monkeypatch.setattr(entry, "_app_dir", lambda: str(app))
     _touch_z3(str(app / "tools" / "z3.exe"))
     assert "z3 SMT solver (bundled)" in entry._doctor_report()
+
+
+def test_startup_failure_is_reported_instead_of_being_silent(
+    entry, monkeypatch, tmp_path
+):
+    """A windowed (console-less) build must not die without a trace.
+
+    Double-clicking the exe used to end the process silently whenever the
+    boot chain raised: the user only saw "nothing happens". Now the failure
+    is written next to the binary and surfaced through a message box.
+    """
+    monkeypatch.setattr(entry, "_app_dir", lambda: str(tmp_path / "app"))
+    (tmp_path / "app").mkdir(parents=True, exist_ok=True)
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("adapter registry exploded")
+
+    monkeypatch.setattr(entry, "_build_app", boom)
+
+    shown = {}
+
+    class _FakeUser32:
+        @staticmethod
+        def MessageBoxW(_hwnd, text, caption, flags):  # noqa: N802 - Win32 API
+            shown["text"] = text
+            shown["caption"] = caption
+            shown["flags"] = flags
+            return 1
+
+    class _FakeCtypes:
+        windll = type("_W", (), {"user32": _FakeUser32})()
+
+    monkeypatch.setitem(sys.modules, "ctypes", _FakeCtypes)
+
+    rc = entry.main(["--no-window"])
+    assert rc == 1
+    log = tmp_path / "app" / "SystemVerilogStudio-error.log"
+    assert log.is_file()
+    assert "adapter registry exploded" in log.read_text(encoding="utf-8")
+    assert "adapter registry exploded" in shown.get("text", "")
+    assert shown.get("caption") == "SystemVerilogStudio - startup error"
+
+
+def test_entrypoint_opens_a_window_even_when_the_native_shell_is_broken(
+    entry, monkeypatch, tmp_path
+):
+    """A missing .NET runtime must degrade to a window, not to a dead exe.
+
+    This is the exact failure that made the shipped binary unopenable: the
+    native shell needs pythonnet, a frozen build cannot count on the host
+    having the .NET runtime for it, and the old code simply died. The app
+    must now fall through to the next window tier and stay alive.
+    """
+    monkeypatch.setattr(entry, "_app_dir", lambda: str(tmp_path / "app"))
+    (tmp_path / "app").mkdir(parents=True, exist_ok=True)
+    monkeypatch.setenv("SVSTUDIO_NO_DIALOG", "1")
+
+    import svstudio.webapp as webapp
+
+    # main() marks the process as a desktop app (Exit must end it). Record the
+    # previous value so the flag cannot leak into the next test.
+    monkeypatch.setitem(webapp.STATE, "exit_on_shutdown", False)
+
+    from svstudio import desktop
+
+    class _FakeProc:
+        def poll(self):
+            return 0
+
+    def broken_native(*args, **kwargs):
+        raise RuntimeError("no .NET runtime")
+
+    monkeypatch.setattr(desktop, "open_native_window", broken_native)
+    monkeypatch.setattr(desktop, "launch_app_window", lambda *a, **k: _FakeProc())
+    monkeypatch.setattr(desktop, "wait_for_window", lambda proc: None)
+
+    rc = entry.main([])
+    assert rc == 0, "the frozen build must not exit with an error"
+    log = tmp_path / "app" / "SystemVerilogStudio-error.log"
+    assert log.is_file(), "the native failure must be logged for support"
+    assert "no .NET runtime" in log.read_text(encoding="utf-8")

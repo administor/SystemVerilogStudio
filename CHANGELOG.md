@@ -6,6 +6,26 @@ All notable changes to SVStudio are documented here. The format is based on
 
 ## [Unreleased]
 
+### 2026-12-27 — 冻结 exe「双击无反应」根治：窗口三级降级
+- **根因**：原生窗口走 pywebview → pythonnet → .NET 运行时。冻结 onefile 构建里
+  CLR 无法装载 `Python.Runtime.dll`（`Failed to resolve Python.Runtime.Loader.Initialize`），
+  而 Windows 窗口版没有控制台，异常被完全吞掉 → 用户只看到「双击毫无反应」。
+  已用最小冻结探针逐层定位（venv 里同样代码正常、冻结版必挂；文件、路径、CRT 全部排除）。
+- **修复（`svstudio/desktop.py`）**：窗口三级降级 —— ①原生 pywebview 窗口 → ②**无边框
+  Chromium 应用窗口**（`msedge --app=URL`，独立 profile，无需 .NET）→ ③系统默认浏览器。
+  新增 `open_window()` / `launch_app_window()` / `chromium_executable()` / `app_profile_dir()`。
+- **修复（`packaging/pyinstaller/studio_main.py`）**：新窗口路径补上 `serve_forever` 启动
+  （此前 `shutdown()` 会死锁）；原生窗口失败时**写日志 + 弹消息框**告知降级结果，
+  新增 `--no-dialog` 与 `SVSTUDIO_NO_DIALOG=1` 供自动化使用；`--no-window` 分支去掉死代码。
+- **修复（`svstudio/webapp.py` + `app.js`）**：新增 `POST /api/shutdown`；界面「退出」在
+  浏览器/应用窗口下改为通知服务端停机（原生壳仍是 `window.close()`），否则关标签页后
+  服务会在后台残留。只有桌面启动器置位 `STATE.exit_on_shutdown` 时才结束进程，测试不会自杀。
+- **修复（`tests/unit/test_studio_main.py` + CI）**：`server.shutdown()` 未配对 `serve_forever`
+  导致该用例死锁，CI 靠 `-k "not studio_main"` 长期排除；现已修好并**取消 CI 排除**。
+- **测试**：新增 `tests/unit/test_desktop.py`（8 项窗口降级契约）、`test_frozen_entrypoint.py`
+  新增「原生壳不可用仍必须开出窗口」、`test_webapp.py` 新增 `/api/shutdown` 不杀进程。
+  单测全量 **427 passed / 25 skipped / 1 deselected**。
+
 ### 2026-12-27 — 冻结 exe 全功能验收 + 菜单缺陷修复
 - **验收脚本**：新增 `scripts/exe_full_feature_test.py`（冻结 exe 全功能：启动/浏览/编辑重构/编译仿真/波形/覆盖率/UI，56 项检查）与 `scripts/exe_menu_ui_test.py`（**全菜单逐项点测**：8 个顶层菜单 + 全部子菜单项，88 项检查）。
 - **修复「另存项目为」抹掉工程配置**：`POST /api/project_save` 旧实现用最小骨架覆盖 `.svproject.json`，会静默丢弃 `simulator`/`sim_params`/`filelist`/`regress`。现改为始终写入**当前完整配置**，并支持 `path` 参数另存副本（前端新增目标路径对话框），原文件不再被破坏。

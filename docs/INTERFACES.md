@@ -226,6 +226,7 @@ class Extension(ABC):
 | POST | `/api/git_pull` | `{remote?, branch?}` | 拉取：`{ok, output?\|error}` |
 | POST | `/api/git_branch` | `{action:"list"\|"create"\|"checkout", name?}` | `list`→`{branches:[...], current}`；`create`/`checkout`→`{ok, branch}`（name 缺失→`400`） |
 | POST | `/api/sync_snapshot` | `{}` | 导出当前工程快照 zip（`application/zip` 字节流；忽略 `.git`/`.pytest-tmp`/`__pycache__`/`.svn`/`node_modules`） |
+| POST | `/api/shutdown` | `{}` | 停止本地服务：`{ok:true, stopping:true}`。前端「退出」在**浏览器/无边框应用窗口**下调用它（原生壳里是 `window.close()`）；只有桌面启动器置位 `STATE.exit_on_shutdown` 时才会结束进程，测试/嵌入方调用它不会自杀 |
 | POST | `/api/waveform` | `{path}` | 打开波形：`ToolResult`（后端缺失）或 `{"opened": <status>}` |
 | PUT | `/api/save` | 文件内容 | 写盘 |
 | GET | `/api/settings` | — | 全局首选项 `UserSettings`：`{version, theme, font_size, vim_default_on, default_simulator}` |

@@ -1737,6 +1737,21 @@ function doCloseProject() { doCloseFolder(); State.metrics=null; State.problems=
 function doExitApp() {
   const dirty = Array.from(State.dirty);
   if (dirty.length) { for (const p of dirty) { if (confirm(t("“{0}”有未保存的更改。退出前保存？", p))) { doSaveAll(); break; } } }
+  // In the native shell the window close ends the app. In a browser or an
+  // app window there is no shell to close: the tab would vanish and the
+  // server would keep running unseen. So ask the local server to stop, with
+  // keepalive so the request survives the page unloading.
+  const native = !!(window.pywebview && window.pywebview.api);
+  if (!native) {
+    try {
+      fetch(API_BASE + '/api/shutdown', {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{}",
+        keepalive: true,
+      }).catch(() => {});
+    } catch (e) { /* the page is going away anyway */ }
+  }
   window.close();
 }
 function closeAllTabs() {

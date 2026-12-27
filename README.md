@@ -237,11 +237,24 @@ make coverage
 已打包为单文件可执行程序 `dist/SystemVerilogStudio.exe`（约 40 MB，内置 Python 运行时、tree-sitter 语法、Monaco 编辑器与 vis-network，**完全离线**）：
 
 ```
-双击 dist\SystemVerilogStudio.exe          # 打开原生窗口，在界面里选择工程目录
+双击 dist\SystemVerilogStudio.exe          # 打开窗口，在界面里选择工程目录
 SystemVerilogStudio.exe --root D:\my_soc   # 启动即打开指定工程
 SystemVerilogStudio.exe --port 8888        # 指定端口
-SystemVerilogStudio.exe --no-window        # 只起服务、用系统浏览器打开
+SystemVerilogStudio.exe --no-window        # 只起服务、不开窗口（CI / 远程）
+SystemVerilogStudio.exe --no-dialog        # 不弹消息框（自动化）
 ```
+
+**窗口三级降级**（保证任何机器上双击都有反应）：
+
+| 顺序 | 窗口形式 | 依赖 |
+|------|----------|------|
+| 1 | **原生窗口**（pywebview / WinForms） | 机器上有 .NET 运行时（pythonnet 需要） |
+| 2 | **无边框应用窗口**（Edge/Chrome `--app` 模式） | 只要有 Edge/Chrome，不需要 .NET |
+| 3 | **系统默认浏览器** | 浏览器 |
+
+原生窗口失败时不会静默退出：原因写入 exe 同目录的 `SystemVerilogStudio-error.log`，
+并弹出消息框告知已改用哪种窗口。界面里的「退出」在浏览器/应用窗口下会调用
+`POST /api/shutdown` 结束本地服务与进程（原生壳里则是关闭窗口）。
 
 重新构建 exe：
 

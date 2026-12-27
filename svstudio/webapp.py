@@ -78,7 +78,10 @@ WEB_DIR = _web_dir()
 
 # in-memory project state (single-user local tool)
 STATE: Dict[str, Any] = {"root": None, "project": None, "db": None, "config": None, "index": None}
-
+# The running server, so /api/shutdown can stop it, and whether stopping it
+# should also end the process (desktop launchers say yes; tests say no).
+STATE["server"] = None
+STATE["exit_on_shutdown"] = False
 # Regression run jobs (async, cancellable). Keyed by job_id; enables the
 # "停止回归" menu action to actually interrupt a running regression instead
 # of being a silent no-op.
@@ -985,6 +988,36 @@ class Handler(BaseHTTPRequestHandler):
         return (200, {"query": q, "count": len(results), "results": results})
 
     # ---- built-in POST route handlers (return (status, body[, ctype])) ----
+    def _r_post_shutdown(self, data):
+        """Stop the local server so the desktop app can exit.
+
+        The IDE's "Exit" command is a *desktop* action: in the native shell it
+        closes the window, but in a browser or app window there is no shell to
+        close - the tab would just vanish and the server would keep running in
+        the background. This endpoint is that missing half: the frontend asks
+        us to stop, and the app exits.
+
+        The reply has to reach the browser before the process dies, so the stop
+        happens from a short-lived thread after a beat.
+        """
+        def _stop():
+            threading.Event().wait(0.4)
+            server = STATE.get("server")
+            if server is not None:
+                # shutdown() waits for serve_forever to finish. If the server
+                # was never served, that wait would never end, so it runs on
+                # its own thread and we only give it a moment.
+                closer = threading.Thread(target=server.shutdown, daemon=True)
+                closer.start()
+                closer.join(1.0)
+            # Only a desktop launcher ends the process. A test (or any other
+            # embedder) must survive calling this endpoint.
+            if STATE.get("exit_on_shutdown"):
+                os._exit(0)
+
+        threading.Thread(target=_stop, daemon=True).start()
+        return (200, {"ok": True, "stopping": True})
+
     def _r_post_open(self, data):
         try:
             info = load_project(data["root"])
@@ -1564,6 +1597,7 @@ _POST_ROUTES = {
     "/api/sync_snapshot": ("root", "_r_post_sync_snapshot"),
     "/api/pane/snapshot": (None, "_r_post_pane_snapshot"),
     "/api/pane/event": (None, "_r_post_pane_event"),
+    "/api/shutdown": (None, "_r_post_shutdown"),
 }
 
 _PUT_ROUTES = {
@@ -1573,6 +1607,9 @@ _PUT_ROUTES = {
 
 def run_webapp(host: str = "127.0.0.1", port: int = 8765, open_browser: bool = True) -> ThreadingHTTPServer:
     server = ThreadingHTTPServer((host, port), Handler)
+    # Remember the server so /api/shutdown can stop it: the IDE's Exit command
+    # has to end the desktop app, and only the app knows its own server.
+    STATE["server"] = server
     if open_browser:
         import webbrowser
 

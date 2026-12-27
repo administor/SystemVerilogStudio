@@ -302,12 +302,15 @@ def cmd_serve(args):
 def cmd_gui(args):
     from . import desktop
     from .app import StudioApp
+    import svstudio.webapp as _webapp
 
     app = StudioApp()
     app.configure().register_adapters().load_extensions().init_sync()
     if args.root:
         app.load_project(args.root)
     server = app.start_server("127.0.0.1", args.port, open_browser=False)
+    # "Exit" in the IDE menu must end the desktop app, not just close a tab.
+    _webapp.STATE["exit_on_shutdown"] = True
     desktop.launch(server)
     return 0
 

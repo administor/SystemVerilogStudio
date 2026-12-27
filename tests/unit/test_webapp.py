@@ -270,3 +270,36 @@ def test_webapp_static_assets_exist():
     assert os.path.isfile(os.path.join(WEB_DIR, "index.html"))
     assert os.path.isfile(os.path.join(WEB_DIR, "app.js"))
     assert os.path.isfile(os.path.join(WEB_DIR, "styles.css"))
+
+
+def test_webapp_shutdown_answers_without_killing_the_process():
+    """"Exit" must be able to end the desktop app - but never a test runner.
+
+    In a browser or app window there is no desktop shell to close, so the IDE
+    asks the server to stop. The reply has to arrive first, and the process
+    may only be ended by a desktop launcher (which opts in), never by an
+    embedder such as this test.
+    """
+    import svstudio.webapp as webapp
+
+    root = _make_project()
+    load_project(root)
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    port = server.server_address[1]
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{port}"
+    # Not a desktop app: the endpoint must not end this process.
+    previous = webapp.STATE.get("exit_on_shutdown")
+    webapp.STATE["exit_on_shutdown"] = False
+    try:
+        req = urllib.request.Request(
+            base + "/api/shutdown", data=b"{}",
+            headers={"Content-Type": "application/json"}, method="POST")
+        answer = json.loads(urllib.request.urlopen(req).read())
+        assert answer["ok"] is True
+        assert answer["stopping"] is True
+        # still alive: the endpoint only ends the process for a desktop app
+        assert webapp.STATE.get("exit_on_shutdown") is False
+    finally:
+        webapp.STATE["exit_on_shutdown"] = previous
+        server.shutdown()

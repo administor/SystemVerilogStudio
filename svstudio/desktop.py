@@ -10,10 +10,21 @@
 # ============================================================================
 """Native desktop launcher for the standalone SystemVerilogStudio.
 
-This is now a *thin* shell: it takes a running ``ThreadingHTTPServer`` (built by
-``StudioApp.start_server``) and opens it either in a **pywebview** native window
-(preferred -- no browser chrome, feels like a real desktop app) or, if pywebview
-is not installed, in the system's default browser.
+This is a *thin* shell: it takes a running ``ThreadingHTTPServer`` (built by
+``StudioApp.start_server``) and opens it in the best window the machine can
+offer. There are three tiers, tried in this order:
+
+1. **native** - a real ``pywebview`` window (no browser at all). This needs
+   pythonnet, i.e. a .NET runtime on the host.
+2. **app** - a chromeless Chromium *app window* (``msedge --app=URL``): a real
+   OS window without an address bar, so the IDE still looks and behaves like a
+   desktop app. It needs nothing but Windows.
+3. **browser** - the system's default browser.
+
+Tier 2 exists because of a concrete failure: a frozen one-file build cannot
+count on the host having the .NET runtime that pythonnet needs, and when it is
+missing the native window dies with it - the classic "double-click, nothing
+happens". The app window keeps the frozen build usable everywhere.
 
 The orchestration (adapter registration, extension loading, sync, project
 loading) lives in :class:`svstudio.app.StudioApp`; ``cli.cmd_gui`` builds the
@@ -22,9 +33,18 @@ server and hands it here.
 
 from __future__ import annotations
 
+import os
+import subprocess
 import threading
+import time
 import webbrowser
 from http.server import ThreadingHTTPServer
+from typing import Optional
+
+#: Window tiers, best first.
+WINDOW_NATIVE = "native"
+WINDOW_APP = "app"
+WINDOW_BROWSER = "browser"
 
 # Only same-origin pages of our own local server may be opened in a detached
 # window. The js_api surface is reachable from frontend JS, so never let it
@@ -126,6 +146,159 @@ class StudioApi:
             return False
 
 
+def chromium_executable() -> str:
+    """Path of a Chromium browser that can host a chromeless app window.
+
+    Edge first (it ships with Windows 10/11), then Chrome. An empty string
+    means this machine has neither.
+    """
+    for var, rel in (
+        ("ProgramFiles(x86)", r"Microsoft\Edge\Application\msedge.exe"),
+        ("ProgramFiles", r"Microsoft\Edge\Application\msedge.exe"),
+        ("LocalAppData", r"Microsoft\Edge\Application\msedge.exe"),
+        ("ProgramFiles(x86)", r"Google\Chrome\Application\chrome.exe"),
+        ("ProgramFiles", r"Google\Chrome\Application\chrome.exe"),
+        ("LocalAppData", r"Google\Chrome\Application\chrome.exe"),
+    ):
+        base = os.environ.get(var)
+        if not base:
+            continue
+        cand = os.path.join(base, rel)
+        if os.path.isfile(cand):
+            return cand
+    return ""
+
+
+def app_profile_dir() -> str:
+    """Per-user profile directory for the app window.
+
+    A *dedicated* profile keeps our window in a browser process of its own.
+    That matters twice: the window is independent of whatever the user has
+    open in their normal browser, and we can notice when the window is closed
+    and quit instead of leaving a headless server behind.
+    """
+    base = os.environ.get("APPDATA") or os.path.expanduser("~")
+    return os.path.join(base, "SVStudio", "app-window-profile")
+
+
+def launch_app_window(
+    url: str,
+    *,
+    width: int = 1440,
+    height: int = 880,
+    profile_dir: str = "",
+    settle: float = 1.5,
+) -> Optional[subprocess.Popen]:
+    """Open *url* in a chromeless Chromium app window.
+
+    Returns the browser process (so the caller can wait for the window to be
+    closed), or ``None`` when no browser could host it. A browser that dies
+    within *settle* seconds never showed a window, so that counts as failure
+    and the caller falls back to the default browser.
+    """
+    exe = chromium_executable()
+    if not exe:
+        return None
+    cmd = [
+        exe,
+        f"--app={url}",
+        f"--window-size={int(width)},{int(height)}",
+        "--no-first-run",
+        "--no-default-browser-check",
+        "--disable-session-crashed-bubble",
+        "--disable-background-mode",
+    ]
+    if profile_dir:
+        cmd.append(f"--user-data-dir={profile_dir}")
+    flags = 0
+    if os.name == "nt":
+        flags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+    try:
+        proc = subprocess.Popen(
+            cmd,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            creationflags=flags,
+        )
+    except OSError:
+        return None
+    deadline = time.time() + settle
+    while time.time() < deadline:
+        if proc.poll() is not None:
+            return None
+        time.sleep(0.1)
+    return proc
+
+
+def open_native_window(
+    url: str,
+    *,
+    title: str = "SystemVerilogStudio",
+    width: int = 1440,
+    height: int = 880,
+) -> bool:
+    """Open a real native window through pywebview.
+
+    Raises whatever the shell raises (a missing .NET runtime, for instance) so
+    the caller can log it and fall back to another tier.
+    """
+    import webview  # type: ignore
+
+    webview.create_window(
+        title, url, width=width, height=height, min_size=(1024, 720),
+        js_api=StudioApi(),
+    )
+    webview.start()
+    return True
+
+
+def open_window(
+    url: str,
+    *,
+    title: str = "SystemVerilogStudio",
+    width: int = 1440,
+    height: int = 880,
+    profile_dir: str = "",
+    prefer_native: bool = True,
+) -> tuple[str, Optional[BaseException], Optional[subprocess.Popen]]:
+    """Open *url* in the best window this machine can offer.
+
+    Returns ``(mode, native_error, browser_proc)`` where *mode* is one of
+    :data:`WINDOW_NATIVE`, :data:`WINDOW_APP`, :data:`WINDOW_BROWSER`;
+    *native_error* carries the native-window failure when we degraded (for
+    diagnostics), and *browser_proc* is the app-window process, if any.
+    """
+    native_error: Optional[BaseException] = None
+    if prefer_native:
+        try:
+            if open_native_window(url, title=title, width=width, height=height):
+                return WINDOW_NATIVE, None, None
+        except Exception as exc:  # no .NET runtime, no pywebview, ...
+            native_error = exc
+    try:
+        proc = launch_app_window(url, width=width, height=height,
+                                 profile_dir=profile_dir)
+    except Exception:
+        proc = None
+    if proc is not None:
+        return WINDOW_APP, native_error, proc
+    try:
+        webbrowser.open(url)
+    except Exception:
+        pass
+    return WINDOW_BROWSER, native_error, None
+
+
+def wait_for_window(proc: Optional[subprocess.Popen]) -> None:
+    """Block until the app window is closed (or until Ctrl+C)."""
+    if proc is None:
+        while True:
+            time.sleep(0.5)
+    while proc.poll() is None:
+        time.sleep(0.5)
+
+
 def launch(
     server: ThreadingHTTPServer | None = None,
     *,
@@ -135,7 +308,7 @@ def launch(
     width: int = 1440,
     height: int = 880,
 ) -> None:
-    """Open ``server`` in a native window (or browser fallback).
+    """Open ``server`` in a window and serve until the window is closed.
 
     If ``server`` is None, one is created from ``host``/``port`` for backward
     compatibility with any legacy callers.
@@ -158,21 +331,25 @@ def launch(
     t = threading.Thread(target=server.serve_forever, daemon=True)
     t.start()
     url = f"http://{host}:{port}/"
-    try:
-        import webview  # type: ignore
-
-        webview.create_window(
-            title, url, width=width, height=height, min_size=(1024, 720),
-            js_api=StudioApi(),
-        )
-        webview.start()
-    except ImportError:
-        webbrowser.open(url)
+    mode, native_error, proc = open_window(
+        url, title=title, width=width, height=height,
+        profile_dir=app_profile_dir(),
+    )
+    if native_error is not None:
+        print(f"[info] native window unavailable ({native_error}); using {mode} window.")
+    if mode == WINDOW_NATIVE:
+        # The shell returned, which means its window was closed.
+        server.shutdown()
+        return
+    if mode == WINDOW_BROWSER:
         print(f"SystemVerilogStudio 已在浏览器打开：{url}  (Ctrl+C 退出)")
-        try:
+    try:
+        if proc is not None:
+            wait_for_window(proc)
+        else:
             while True:
                 t.join(1)
-        except KeyboardInterrupt:
-            pass
+    except KeyboardInterrupt:
+        pass
     finally:
         server.shutdown()

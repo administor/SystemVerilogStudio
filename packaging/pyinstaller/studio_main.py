@@ -160,6 +160,65 @@ def _app_dir() -> str:
     return os.path.dirname(os.path.abspath(__file__))
 
 
+def _report_fatal(exc: BaseException, context: str = "startup",
+                  show_dialog: bool = True) -> str:
+    """Make a startup failure *visible* to a double-click user.
+
+    A windowed (console-less) PyInstaller build has nowhere to print: an
+    exception during boot silently ends the process and the user only sees
+    "nothing happens". So we (1) write a log next to the executable,
+    (2) pop a native message box, and (3) still print for console launches.
+    """
+    import traceback
+
+    detail = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
+    log_path = ""
+    try:
+        log_path = os.path.join(_app_dir(), "SystemVerilogStudio-error.log")
+        with open(log_path, "w", encoding="utf-8") as fh:
+            fh.write(f"SystemVerilogStudio {context} failure\n")
+            fh.write(detail)
+    except OSError:
+        pass
+    try:
+        print(f"[error] {context} failed: {exc}\n{detail}")
+    except Exception:
+        pass
+    if os.name == "nt" and show_dialog:
+        try:
+            import ctypes
+
+            ctypes.windll.user32.MessageBoxW(
+                None,
+                f"SystemVerilogStudio could not start.\n\n"
+                f"{exc}\n\n"
+                + (f"Details were written to:\n{log_path}" if log_path else ""),
+                "SystemVerilogStudio - startup error",
+                0x10,  # MB_ICONERROR
+            )
+        except Exception:
+            pass
+    return log_path
+
+
+def _notify(title: str, message: str, icon: int = 0x40, enabled: bool = True) -> None:
+    """Tell the user something a console-less build would otherwise swallow.
+
+    ``--no-dialog`` (or ``SVSTUDIO_NO_DIALOG=1``) turns this off for
+    automation: a modal message box would block a headless test run.
+    """
+    if not enabled or os.environ.get("SVSTUDIO_NO_DIALOG") == "1":
+        return
+    if os.name != "nt":
+        return
+    try:
+        import ctypes
+
+        ctypes.windll.user32.MessageBoxW(None, message, title, icon)
+    except Exception:
+        pass
+
+
 def _user_config_dir() -> str:
     """Per-user config location, for installs where the app dir is read-only."""
     if os.name == "nt":
@@ -353,6 +412,8 @@ def main(argv=None) -> int:
     ap.add_argument("--port", type=int, default=0, help="HTTP port (0 = auto)")
     ap.add_argument("--no-window", action="store_true",
                     help="serve only; open in your browser instead of a native window")
+    ap.add_argument("--no-dialog", action="store_true",
+                    help="never pop a message box (automation / CI)")
     ap.add_argument("--version", action="store_true", help="print version and exit")
     ap.add_argument("--doctor", action="store_true",
                     help="check this machine for the tools SystemVerilogStudio needs, then exit")
@@ -423,26 +484,85 @@ def main(argv=None) -> int:
     host = "127.0.0.1"
     port = args.port or _free_port(8765)
 
-    app = _build_app(args.root, tools_toml=args.tools_toml)
-    server = app.start_server(host, port, open_browser=False)
-
-    if not args.no_window:
-        try:
-            from svstudio import desktop
-
-            desktop.launch(server)  # native window; falls back to the browser
-            return 0
-        except Exception as exc:  # native runtime missing -> browser fallback
-            print(f"[info] native window unavailable ({exc}); opening browser.")
-
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    url = f"http://{host}:{port}/"
-    if not args.no_window:
-        webbrowser.open(url)
-    print(f"SystemVerilogStudio is running at {url}  (Ctrl+C to quit)")
     try:
-        while True:
-            threading.Event().wait(1)
+        app = _build_app(args.root, tools_toml=args.tools_toml)
+        server = app.start_server(host, port, open_browser=False)
+    except Exception as exc:
+        # A windowed build must not die silently on a double-click.
+        _report_fatal(exc, "startup")
+        return 1
+
+    # The IDE's "Exit" command has to end this process, not just close a tab.
+    try:
+        import svstudio.webapp as _webapp
+
+        _webapp.STATE["exit_on_shutdown"] = True
+    except Exception:
+        pass
+
+    url = f"http://{host}:{port}/"
+    # The server has to be serving before any window points at it - and
+    # serve_forever must be running for shutdown() to ever return.
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+
+    if args.no_window:
+        print(f"SystemVerilogStudio is running at {url}  (Ctrl+C to quit)")
+        try:
+            while True:
+                threading.Event().wait(1)
+        except KeyboardInterrupt:
+            pass
+        finally:
+            server.shutdown()
+        return 0
+
+    # The native (pywebview) shell needs a .NET runtime on the host, and a
+    # frozen build cannot count on one being there - when it is missing the
+    # shell dies with it and the user sees "nothing happened". So the window
+    # tiers are: native shell -> chromeless Chromium app window -> default
+    # browser. See svstudio.desktop.open_window.
+    try:
+        from svstudio import desktop
+
+        mode, native_error, proc = desktop.open_window(
+            url, title="SystemVerilogStudio", width=1440, height=880,
+            profile_dir=desktop.app_profile_dir(),
+        )
+    except Exception as exc:
+        _report_fatal(exc, "native window")
+        try:
+            webbrowser.open(url)
+        except Exception:
+            pass
+        mode, native_error, proc = "browser", None, None
+    if native_error is not None:
+        # A degraded window is a graceful fallback, not a crash: keep it in
+        # the log for support, but do not block the user with an error box.
+        _report_fatal(native_error, "native window", show_dialog=False)
+    if mode == "native":
+        # The shell returned, which means its window was closed.
+        server.shutdown()
+        return 0
+    if mode == "app":
+        _notify(
+            "SystemVerilogStudio",
+            "原生窗口不可用（缺少 .NET 运行时），已在无边框应用窗口中打开。\n\n"
+            f"{native_error}\n\n地址：{url}",
+            enabled=not args.no_dialog,
+        )
+    else:
+        _notify(
+            "SystemVerilogStudio",
+            f"已在默认浏览器中打开：\n{url}",
+            enabled=not args.no_dialog,
+        )
+    try:
+        if proc is not None:
+            # Quit when the user closes the app window.
+            desktop.wait_for_window(proc)
+        else:
+            while True:
+                threading.Event().wait(1)
     except KeyboardInterrupt:
         pass
     finally:
