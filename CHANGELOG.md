@@ -6,6 +6,12 @@ All notable changes to SVStudio are documented here. The format is based on
 
 ## [Unreleased]
 
+### 2026-12-27 — 冻结 exe 全功能验收 + 菜单缺陷修复
+- **验收脚本**：新增 `scripts/exe_full_feature_test.py`（冻结 exe 全功能：启动/浏览/编辑重构/编译仿真/波形/覆盖率/UI，56 项检查）与 `scripts/exe_menu_ui_test.py`（**全菜单逐项点测**：8 个顶层菜单 + 全部子菜单项，88 项检查）。
+- **修复「另存项目为」抹掉工程配置**：`POST /api/project_save` 旧实现用最小骨架覆盖 `.svproject.json`，会静默丢弃 `simulator`/`sim_params`/`filelist`/`regress`。现改为始终写入**当前完整配置**，并支持 `path` 参数另存副本（前端新增目标路径对话框），原文件不再被破坏。
+- **修复回归报告空态的控制台报错**：新增 `GET /api/regress_report?check=1` 存在性探针（恒 200），前端先探后取，避免「查看报告」在无报告时触发 404 资源错误（浏览器会记为 console error，破坏零错误验收门）。
+- **文档/契约**：`docs/INTERFACES.md` 同步两个端点的请求/响应语义；新增单测 `test_regress_report.py::test_regress_report_probe_never_404s`、`test_webapp.py::test_webapp_project_save_preserves_config`。
+
 ### 2026-12-27 — WorkBuddy Skill / MCP / 提示词资产
 - 新增 `.workbuddy/skills/systemverilog-studio/SKILL.md`：WorkBuddy 原生工程总纲 Skill（架构铁律、命令、MCP 工具、CI/五证交付、UVM on Verilator 坑）；同步安装到用户级 `~/.workbuddy/skills/`。
 - 新增 `.workbuddy/prompts/` 6 个提示词模板（`feature`/`design-review`/`coverage`/`regression`/`release`/`ui-review`），与 `.claude/commands/` 对齐。

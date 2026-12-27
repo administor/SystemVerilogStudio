@@ -2150,12 +2150,34 @@ async function doOpenProject() {
 
 async function doSaveProjectAs() {
   if (!State.root) { setStatus('请先打开一个项目', false); return; }
-  try {
-    const r = await apiPost('/api/project_save', {});
-    setStatus('项目配置已保存到 ' + r.saved, true);
-  } catch (e) {
-    setStatus('保存失败: ' + e.message, false);
-  }
+  // "Save project as" writes a *copy* of the current project configuration.
+  // It must never overwrite the live .svproject.json with a skeleton - that
+  // used to wipe simulator / sim_params / filelist / regress.
+  const dlg = document.getElementById('menuDialog');
+  if (dlg) dlg.remove();
+  const d = document.createElement('div'); d.id = 'menuDialog'; d.className = 'modal menu-dialog';
+  d.innerHTML = '<div class="palette-box" style="max-width:520px;padding:20px">'
+    + '<h3 style="margin:0 0 12px;color:#fff;font-weight:400">另存项目配置为</h3>'
+    + '<label style="color:#bbb">目标文件（相对项目根，或绝对路径）</label>'
+    + '<input id="spPath" value=".svproject.copy.json" style="width:100%;margin-top:6px;padding:6px;background:#1e1e1e;color:#fff;border:1px solid #444"/>'
+    + '<p style="color:#888;margin-top:8px;font-size:12px">保存当前项目配置的一份副本；原有 .svproject.json 不会被修改。</p>'
+    + '<div style="margin-top:16px;text-align:right">'
+    + '<button class="welcome-btn" id="spCancel" style="background:#333;margin-right:8px">取消</button>'
+    + '<button class="welcome-btn" id="spOk">保存</button></div></div>';
+  document.body.appendChild(d);
+  d.querySelector('#spCancel').onclick = () => d.remove();
+  d.onclick = (e) => { if (e.target === d) d.remove(); };
+  d.querySelector('#spOk').onclick = async () => {
+    const path = (d.querySelector('#spPath').value || '').trim();
+    if (!path) { setStatus('请输入目标文件路径', false); return; }
+    try {
+      const r = await apiPost('/api/project_save', { path: path });
+      setStatus('项目配置已另存为 ' + r.saved, true);
+      d.remove();
+    } catch (e) {
+      setStatus('另存失败: ' + e.message, false);
+    }
+  };
 }
 
 async function doSyncCloud() {
@@ -2500,6 +2522,14 @@ async function doRegressStop() {
 async function doRegressReport() {
   if (!State.root) { setStatus('请先打开一个项目', false); return; }
   try {
+    // Probe first: a plain GET on a missing report answers 404, which the
+    // browser records as a console error. The probe endpoint always answers
+    // 200 so an empty state never pollutes the console.
+    const probe = await apiGet('/api/regress_report?check=1');
+    if (!probe || !probe.exists) {
+      doShowDialog('回归报告', '尚未生成回归报告。\n\n请先运行「运行回归」生成报告。', 'info');
+      return;
+    }
     const r = await apiGet('/api/regress_report');
     if (typeof r === 'string' && r.indexOf('<!DOCTYPE') === -1 && r.indexOf('<html') === -1) {
       // JSON error envelope (e.g. 404 "no report yet")

@@ -955,7 +955,15 @@ class Handler(BaseHTTPRequestHandler):
         if not root:
             return (400, {"error": "project not opened"})
         rpath = os.path.join(root, "regress_report.html")
-        if not os.path.isfile(rpath):
+        exists = os.path.isfile(rpath)
+        # ``?check=1`` is a lightweight existence probe: it always answers 200
+        # so the frontend can ask "is there a report yet?" without provoking a
+        # 404 network error (a 404 shows up as a console error in the IDE and
+        # breaks the zero-console-error acceptance gate).
+        if (qs.get("check", [""])[0] or "").strip().lower() in ("1", "true", "yes"):
+            return (200, {"exists": exists,
+                          "path": "regress_report.html" if exists else ""})
+        if not exists:
             return (404, {"error": "no report yet; run a regression first"})
         with open(rpath, encoding="utf-8") as fh:
             return (200, fh.read(), "text/html")
@@ -1403,20 +1411,33 @@ class Handler(BaseHTTPRequestHandler):
         root = STATE.get("root")
         if not root:
             return (400, {"error": "no project"})
+        cfg = STATE.get("config")
+        if cfg is None:
+            return (400, {"error": "project not opened"})
         import json as _json
 
-        config = {
-            "version": "0.1.0",
-            "root": root,
-            "name": os.path.basename(root),
-        }
-        svproj_path = os.path.join(root, ".svproject.json")
+        # "Save project as" must never *destroy* the project settings: the
+        # previous implementation rewrote a minimal skeleton and silently
+        # dropped simulator / sim_params / filelist / regress. We now persist
+        # the live configuration, and only write a copy elsewhere when an
+        # explicit target path is supplied.
+        payload = asdict(cfg)
+        payload["root"] = root
+        payload["name"] = cfg.name or os.path.basename(root)
+        target = (data or {}).get("path")
+        if target:
+            dest = norm_path(target if os.path.isabs(target)
+                             else os.path.join(root, target))
+            if not dest.endswith(".json"):
+                dest += ".json"
+        else:
+            dest = os.path.join(root, ".svproject.json")
         try:
-            with open(svproj_path, "w", encoding="utf-8") as f:
-                _json.dump(config, f, indent=2, ensure_ascii=False)
-            return (200, {"saved": svproj_path, "config": config})
+            with open(dest, "w", encoding="utf-8") as f:
+                _json.dump(payload, f, indent=2, ensure_ascii=False)
         except Exception as e:
             return (500, {"error": str(e)})
+        return (200, {"saved": dest, "config": payload})
 
     # ---- built-in PUT route handlers (return (status, body[, ctype])) ----
     def _r_put_save(self, data):

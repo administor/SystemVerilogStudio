@@ -215,6 +215,57 @@ def test_webapp_config_persistence():
         server.shutdown()
 
 
+def test_webapp_project_save_preserves_config():
+    """"Save project as" must not wipe the live project configuration.
+
+    The previous implementation rewrote a minimal skeleton
+    (``version``/``root``/``name``) over ``.svproject.json`` and silently
+    dropped ``simulator`` / ``sim_params`` / ``filelist`` / ``regress``.
+    """
+    root = tempfile.mkdtemp(prefix="svsave_")
+    with open(os.path.join(root, "top.sv"), "w") as f:
+        f.write("module top; endmodule\n")
+    load_project(root)
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    port = server.server_address[1]
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{port}"
+    try:
+        def post(p, body):
+            req = urllib.request.Request(
+                base + p, data=json.dumps(body).encode(),
+                headers={"Content-Type": "application/json"}, method="POST")
+            return json.loads(urllib.request.urlopen(req).read())
+
+        post("/api/config", {
+            "simulator": "iverilog",
+            "sim_params": {"lang": "2005"},
+            "filelist": ["top.sv"],
+            "regress": {"jobs": 2, "list": "regress.list"},
+        })
+
+        # A "save as" to an explicit target writes a copy and keeps the
+        # original descriptor intact.
+        rep = post("/api/project_save", {"path": ".svproject.copy.json"})
+        assert rep["saved"].endswith(".svproject.copy.json")
+        assert rep["config"]["simulator"] == "iverilog"
+        assert rep["config"]["filelist"] == ["top.sv"]
+        assert rep["config"]["regress"]["jobs"] == 2
+
+        with open(os.path.join(root, ".svproject.copy.json")) as fh:
+            copy = json.load(fh)
+        assert copy["sim_params"]["lang"] == "2005"
+
+        # The live descriptor still carries every setting.
+        with open(os.path.join(root, ".svproject.json")) as fh:
+            live = json.load(fh)
+        assert live["simulator"] == "iverilog"
+        assert live["filelist"] == ["top.sv"]
+        assert live["regress"]["jobs"] == 2
+    finally:
+        server.shutdown()
+
+
 def test_webapp_static_assets_exist():
     assert os.path.isfile(os.path.join(WEB_DIR, "index.html"))
     assert os.path.isfile(os.path.join(WEB_DIR, "app.js"))

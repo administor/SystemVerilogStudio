@@ -14,6 +14,7 @@ import json
 import os
 import tempfile
 import threading
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -50,6 +51,56 @@ def test_write_report_creates_file():
     with open(p, encoding="utf-8") as fh:
         content = fh.read()
     assert "tb_a" in content and "FAIL" in content
+
+
+def test_regress_report_probe_never_404s():
+    """``?check=1`` is an existence probe that always answers 200.
+
+    The frontend uses it before fetching the HTML report so an empty state
+    never triggers a 404 network error (the browser logs those as console
+    errors, which breaks the zero-console-error IDE acceptance gate).
+    """
+    from svstudio.app import StudioApp
+
+    root = tempfile.mkdtemp()
+    with open(os.path.join(root, "top.sv"), "w", encoding="utf-8") as f:
+        f.write("module top; endmodule\n")
+
+    app = (
+        StudioApp()
+        .configure()
+        .register_adapters()
+        .load_extensions()
+        .init_sync()
+    )
+    app.load_project(root)
+    server = app.start_server("127.0.0.1", 0, open_browser=False)
+    port = server.server_address[1]
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{port}"
+    try:
+        probe = json.loads(
+            urllib.request.urlopen(base + "/api/regress_report?check=1").read()
+        )
+        assert probe["exists"] is False and probe["path"] == ""
+
+        # The plain GET keeps its documented 404 semantics.
+        try:
+            urllib.request.urlopen(base + "/api/regress_report")
+            raise AssertionError("expected HTTP 404 for a missing report")
+        except urllib.error.HTTPError as exc:
+            assert exc.code == 404
+
+        # Once the report exists the probe flips to True.
+        write_report(REPORT, root)
+        probe = json.loads(
+            urllib.request.urlopen(base + "/api/regress_report?check=1").read()
+        )
+        assert probe["exists"] is True
+        assert probe["path"] == "regress_report.html"
+    finally:
+        server.shutdown()
+        app.shutdown()
 
 
 def test_webapp_serves_regression_report():

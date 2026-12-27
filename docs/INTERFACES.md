@@ -215,12 +215,13 @@ class Extension(ABC):
 | POST | `/api/recommend` | — | 推荐列表 |
 | POST | `/api/graph_after` | — | 重构后设计图 |
 | POST | `/api/undo` | `{db, run}` | 还原映射 |
-| POST | `/api/project_save` | — | 保存确认 |
+| POST | `/api/project_save` | `{path?}` | 另存项目配置副本：返回 `{saved, config}`。**始终写入当前完整配置**（`simulator`/`sim_params`/`filelist`/`regress` 一并保留，不再退化为最小骨架）；`path` 缺省时写回 `<root>/.svproject.json`，给出 `path` 时写该目标副本且不动原文件 |
 | POST | `/api/compile` | `{opts:{top?,out?}}` | 仅编译：`ToolResult`（`data.artifact` + `data.diagnostics`） |
 | POST | `/api/simulate` | `{opts:{top?}}` | 编译→仿真：`ToolResult`（`data.waveform` + `data.log`） |
 | POST | `/api/regress` | `{list?:str, opts?:{root,files}, async?:bool}` | 读 `regress.list` 跑回归。**同步（默认，向后兼容原有测试）**：返回 `{total,passed,failed,results[],report_path,report_url}`；**`async:true`**：立即返回 `{job_id, status:"running"}`，回归在后台线程跑，可被 `/api/regress_stop` 取消 |
 | POST | `/api/regress_stop` | `{job_id}` | 取消运行中回归：`{ok:bool, job_id, status}`，未知 job → `{ok:false, error}` |
 | GET  | `/api/regress_status` | `?job=<id>` | `{job_id, status:"running"\|"done"\|"cancelled"\|"error", result}`，未知 job → `404` |
+| GET  | `/api/regress_report` | `?check=1` | 报告存在性探针：**恒返回 200** `{exists:bool, path:str}`（前端先探后取，避免空态 404 在浏览器控制台留下错误）；不带 `check` 时返回报告 HTML，无报告 → `404 {"error":"no report yet; run a regression first"}` |
 | POST | `/api/git_push` | `{remote?, branch?}` | 推送当前分支：`{ok, output?\|error}`（argv-only，无 shell） |
 | POST | `/api/git_pull` | `{remote?, branch?}` | 拉取：`{ok, output?\|error}` |
 | POST | `/api/git_branch` | `{action:"list"\|"create"\|"checkout", name?}` | `list`→`{branches:[...], current}`；`create`/`checkout`→`{ok, branch}`（name 缺失→`400`） |
