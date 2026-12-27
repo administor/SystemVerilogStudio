@@ -152,18 +152,20 @@ def chromium_executable() -> str:
     Edge first (it ships with Windows 10/11), then Chrome. An empty string
     means this machine has neither.
     """
-    for var, rel in (
-        ("ProgramFiles(x86)", r"Microsoft\Edge\Application\msedge.exe"),
-        ("ProgramFiles", r"Microsoft\Edge\Application\msedge.exe"),
-        ("LocalAppData", r"Microsoft\Edge\Application\msedge.exe"),
-        ("ProgramFiles(x86)", r"Google\Chrome\Application\chrome.exe"),
-        ("ProgramFiles", r"Google\Chrome\Application\chrome.exe"),
-        ("LocalAppData", r"Google\Chrome\Application\chrome.exe"),
+    for var, parts in (
+        ("ProgramFiles(x86)", ("Microsoft", "Edge", "Application", "msedge.exe")),
+        ("ProgramFiles", ("Microsoft", "Edge", "Application", "msedge.exe")),
+        ("LocalAppData", ("Microsoft", "Edge", "Application", "msedge.exe")),
+        ("ProgramFiles(x86)", ("Google", "Chrome", "Application", "chrome.exe")),
+        ("ProgramFiles", ("Google", "Chrome", "Application", "chrome.exe")),
+        ("LocalAppData", ("Google", "Chrome", "Application", "chrome.exe")),
     ):
         base = os.environ.get(var)
         if not base:
             continue
-        cand = os.path.join(base, rel)
+        # Join component by component: a single "a\\b" string is a valid path
+        # on Windows but one filename with backslashes on POSIX.
+        cand = os.path.join(base, *parts)
         if os.path.isfile(cand):
             return cand
     return ""

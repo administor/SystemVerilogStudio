@@ -396,8 +396,12 @@ def test_startup_failure_is_reported_instead_of_being_silent(
     log = tmp_path / "app" / "SystemVerilogStudio-error.log"
     assert log.is_file()
     assert "adapter registry exploded" in log.read_text(encoding="utf-8")
-    assert "adapter registry exploded" in shown.get("text", "")
-    assert shown.get("caption") == "SystemVerilogStudio - startup error"
+    if os.name == "nt":
+        # A windowed build has no console, so the message box is the only way
+        # the user learns about it. Off Windows there is no message box and
+        # the log file is the whole contract.
+        assert "adapter registry exploded" in shown.get("text", "")
+        assert shown.get("caption") == "SystemVerilogStudio - startup error"
 
 
 def test_entrypoint_opens_a_window_even_when_the_native_shell_is_broken(
