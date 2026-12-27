@@ -162,7 +162,7 @@ SystemVerilogStudio web    # 仅启动 Web 后端（默认 http://127.0.0.1:8765
 ```bash
 # 用 dist/SystemVerilogStudio.exe 打开指定工程，验证：查看/编辑/编译/仿真/波形+日志/UI
 python scripts/release_selftest.py \
-  --project C:\Users\AI\WorkBuddy\Claw\svstudio-tests\axi4-verification
+  --project <path-to-your-axi4-verification-project>
 ```
 
 脚本通过冻结发布程序的 HTTP API 与真实浏览器（Playwright）完成端到端验收，
@@ -173,6 +173,61 @@ python scripts/release_selftest.py \
 
 > Windows 发布版采用 console 子系统：Cygwin/Verilator 工具链（编译、仿真、z3 求解器）需要控制台宿主才能正常派生子进程；
 > 双击启动时仍会打开原生窗口（同时保留一个控制台窗口）。
+
+### 批量回归、覆盖率与 AI 开发工具
+
+```bash
+# 批量回归（CLI；并发、超时、门禁、离线 HTML 报告）
+SystemVerilogStudio regress --root <project> --list regress.list \
+  --jobs 4 --timeout 600 --gate 1.0 --report regress_report.html
+
+# 覆盖率（需 pytest-cov：uv pip install pytest-cov 或 pip install -e ".[test]"）
+python scripts/coverage_report.py --html
+python scripts/coverage_report.py --json --min 60
+
+# Makefile 快捷方式
+make regress ROOT=<project> LIST=regress.list JOBS=4
+make coverage
+```
+
+- **回归引擎**：`svstudio/regress.py` + `regress.list`（每行 `top_module tb.sv`），也经 Web IDE
+  `Verify → Run Regression`（`POST /api/regress`）、MCP `svstudio_run_regression` 暴露。
+  UVM 单顶层工程可用项目回归脚本或 `scripts/release_selftest.py` 驱动 `+UVM_TESTNAME`。
+- **覆盖率输出**：`deliverables/coverage/latest/`（`summary.json` 供 CI/MCP 读取、`html/index.html`
+  可浏览、`coverage.json` 原始数据）；CI 的 `coverage` job 自动上传 artifact。
+- **Claude Code 项目资产**：
+  - `CLAUDE.md` — 项目分层/命令/工程铁律与工具索引（含 **DDD + 设计模式默认开发准则**）；
+  - `docs/ARCHITECTURE_GUIDELINES.md` — DDD（限界上下文、通用语言、战术建模、分层依赖）
+    与 GoF/架构模式选型准则、默认开发流程与评审清单；
+  - `.claude/skills/` — 6 个自动发现技能：`svstudio-ddd-patterns`（默认设计准则）、
+    `svstudio-feature-dev`、`svstudio-ui-ux`、`svstudio-test-coverage`、`svstudio-regression`、
+    `svstudio-release`；
+  - `.claude/commands/` — 提示词模板：`/ui-review`、`/feature`、`/design-review`、`/coverage`、
+    `/regression`、`/release`；
+  - `.mcp.json` — `svstudio`（自研 stdio MCP：项目分析/编译/仿真/批量回归/覆盖率/发布自测）与
+    `playwright`（真实浏览器 UI 验收）。首次使用请在 Claude Code 中批准项目 MCP，或重启会话。
+
+### 开发流程与持续 CI
+
+- **规范文档**：[docs/DEVELOPMENT_WORKFLOW.md](docs/DEVELOPMENT_WORKFLOW.md)（分支/PR/评审、
+  本地命令、CI job 矩阵、覆盖率门禁、发布流程与故障排查）与
+  [CONTRIBUTING.md](CONTRIBUTING.md)；DDD + 设计模式默认准则见
+  [docs/ARCHITECTURE_GUIDELINES.md](docs/ARCHITECTURE_GUIDELINES.md)。
+- **本地与 CI 同构**（Makefile）：
+  ```bash
+  make bootstrap      # uv sync --extra test --extra gui-test
+  make hooks          # 启用 .githooks/pre-commit（语法 + 契约快检）
+  make ci-local       # lint + contract + test + selftest（快速对齐 PR CI）
+  make ci-full        # + coverage(≥20%) + gui-test + benchmark
+  make e2e            # 真实 UVM 工程端到端（编译/仿真/VCD/覆盖率）
+  ```
+- **GitHub Actions**（`.github/workflows/ci.yml` + `nightly.yml`）：
+  - PR/push：`lint` → `contract` → `test`（Python 3.11/3.13）→ `windows-smoke` →
+    `coverage`（≥20%，上传 HTML/JSON）→ `gui-e2e`（Playwright Chromium）→
+    `uvm-selftest`（真实 Verilator+UVM）→ `real-project-e2e`（真实工程编译/仿真/波形/覆盖率）→
+    `build-wheel` → 聚合必需检查 `all-checks`；
+  - 标签 `v*`：额外 3 平台 `build-exe` + `build-vsix`，并自动发布 GitHub Release 资产；
+  - 夜间（18:00 UTC）：100k 行性能基准（SLA 门禁）、slow/perf 正确性测试、Python 3.10 兼容性全量测试。
 
 ### Windows 独立 exe（双击即开，免装 Python）
 
@@ -252,6 +307,8 @@ generate if/for/case）。严重度：
 pip install svstudio[test]
 pytest                          # 全部：引擎/历史/提取/复杂度/类图/推荐/Web IDE
 SVREFACTOR_PERF_LINES=40000 pytest tests/test_perf.py -s   # 大规模 smoke
+python scripts/coverage_report.py --html                  # 全量覆盖率（需要 pytest-cov）
+SystemVerilogStudio regress --root <project> --list regress.list --jobs 4 --gate 1.0
 ```
 
 自测覆盖：跨文件类型重命名、作用域重命名、子串安全、注释/字符串不误伤、

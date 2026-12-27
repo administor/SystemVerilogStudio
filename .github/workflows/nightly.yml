@@ -1,0 +1,97 @@
+name: Nightly
+
+on:
+  schedule:
+    # 18:00 UTC = 02:00 Asia/Shanghai — off-hours heavy regression.
+    - cron: "0 18 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHONIOENCODING: utf-8
+
+jobs:
+  # Performance budget: 100k-line smoke with SLA enforcement; report archived.
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: "uv.lock"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Sync environment
+        run: uv sync --extra test
+      - name: Run 100k-line benchmark with SLA gate
+        run: |
+          uv run python benchmarks/benchmark_sv.py \
+            --lines 100000 --files 20 --enforce-sla \
+            --out benchmarks --gen-dir benchmarks/gen
+      - name: Upload benchmark report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-report
+          path: |
+            benchmarks/benchmark_report.json
+            benchmarks/benchmark_report.md
+          if-no-files-found: ignore
+
+  # Slow/performance correctness suite (excluded from default PR runs).
+  slow-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: "uv.lock"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Sync environment
+        run: uv sync --extra test
+      - name: Run slow-marked tests
+        env:
+          TMP: ${{ github.workspace }}/.pytest-tmp
+          TEMP: ${{ github.workspace }}/.pytest-tmp
+          SVREFACTOR_PERF_LINES: "40000"
+        run: |
+          uv run pytest tests/unit/test_perf.py -m "slow or not slow" \
+            --basetemp=.pytest-tmp -o tmp_path_retention_policy=all \
+            --timeout=300 -q
+
+  # Python floor compatibility (pyproject requires >=3.10).
+  python-floor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: "uv.lock"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+      - name: Sync environment
+        run: uv sync --extra test
+      - name: Run test suite on Python 3.10
+        env:
+          TMP: ${{ github.workspace }}/.pytest-tmp
+          TEMP: ${{ github.workspace }}/.pytest-tmp
+        run: |
+          uv run pytest --ignore-glob="tests/unit/test_cloud_*.py" \
+            --basetemp=.pytest-tmp -o tmp_path_retention_policy=all \
+            --timeout=120 -k "not studio_main" -q

@@ -1,0 +1,6 @@
+{
+  "enabledMcpjsonServers": [
+    "svstudio",
+    "playwright"
+  ]
+}

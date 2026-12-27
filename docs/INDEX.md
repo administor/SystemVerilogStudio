@@ -13,7 +13,10 @@
 | [INTERFACES.md](INTERFACES.md) | **接口契约真相源**（冻结 v0.1.0）——组件间通信的唯一契约 |
 | [ROADMAP.md](ROADMAP.md) | 开发计划（重新审视 · 执行版），含原则 10 与当前缺口 |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | 架构总纲 |
+| [ARCHITECTURE_GUIDELINES.md](ARCHITECTURE_GUIDELINES.md) | **DDD + 设计模式默认开发准则**（限界上下文、通用语言、分层、模式目录、评审清单） |
+| [DEVELOPMENT_WORKFLOW.md](DEVELOPMENT_WORKFLOW.md) | **大型工程开发流程与持续 CI**（分支/PR、本地命令、CI 流水线、覆盖率门禁、发布流程） |
 | [README.md](../README.md) | 项目主页：安装、用法、依赖、许可 |
+| [CLAUDE.md](../CLAUDE.md) | AI 协作开发指南：分层、命令、工程铁律、Skills/MCP/提示词索引 |
 
 ## 2. 架构与设计
 

@@ -791,17 +791,45 @@ class VerilatorSimulatorAdapter(VerilatorRuntimeMixin, SimulatorAdapter):
             )
         waveforms = self._find_waveforms(cwd, since=started)
         ok = proc.returncode == 0
+        cov_data: Dict[str, Any] = {}
+        try:
+            from ..coverage import (detect_simulator, parse_log_coverage,
+                                    parse_verilator_coverage_text)
+            log_text = (proc.stdout or "") + "\n" + (proc.stderr or "")
+            func_metrics = parse_log_coverage(log_text)
+            if func_metrics:
+                cov_data["functional"] = {
+                    "simulator": detect_simulator(log_text),
+                    "metrics": func_metrics,
+                }
+            cov_path = os.path.join(os.path.abspath(cwd), "coverage.dat")
+            if (os.path.isfile(cov_path) and
+                    (opts.get("coverage") or
+                     os.path.getmtime(cov_path) >= started - 2.0)):
+                with open(cov_path, "r", encoding="utf-8",
+                          errors="replace") as fh:
+                    code_cov = parse_verilator_coverage_text(fh.read())
+                if code_cov.get("total"):
+                    cov_data["code"] = {
+                        "file": cov_path,
+                        **code_cov,
+                    }
+        except Exception:
+            cov_data = {}
+        data: Dict[str, Any] = {
+            "waveform": waveforms[0] if waveforms else "",
+            "log": proc.stdout,
+            "stages": [stage_log("simulate", cmd, proc.stdout, proc.stderr,
+                                 proc.returncode, started, cwd=cwd)],
+        }
+        if cov_data:
+            data["coverage"] = cov_data
         return ToolResult(
             ok=ok,
             stdout=proc.stdout,
             stderr=proc.stderr,
             exit_code=proc.returncode,
-            data={
-                "waveform": waveforms[0] if waveforms else "",
-                "log": proc.stdout,
-                "stages": [stage_log("simulate", cmd, proc.stdout, proc.stderr,
-                                     proc.returncode, started, cwd=cwd)],
-            },
+            data=data,
             error=None if ok else "simulation failed",
         )
 

@@ -14,7 +14,4 @@ interface sig_if (
     input sig;
   endclocking
 
-  modport DRIVER(clocking driver_cb, input clk, reset);
-  modport MONITOR(clocking monitor_cb, input clk, reset);
-
 endinterface

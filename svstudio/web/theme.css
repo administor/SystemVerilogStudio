@@ -193,3 +193,27 @@ input[type="text"]:focus, input[type="number"]:focus, select:focus, textarea:foc
 /* Log & debug panes stay crisp monospace */
 .log-content, .dbg-line, .dbg-cmd, .rp-diff { font-family: var(--mono); }
 .log-content { line-height: 1.5; }
+
+/* Coverage view */
+.coverage-body { padding: 14px; display: flex; flex-direction: column; gap: 12px; overflow: auto; }
+.cov-card {
+  background: linear-gradient(180deg, rgba(255,255,255,.045), rgba(255,255,255,.02));
+  border: 1px solid var(--sv-border, #3c3c3c); border-radius: 10px; padding: 12px 14px;
+}
+.cov-card-title { display: flex; align-items: center; gap: 8px; font-weight: 600; color: #e6e6e6; margin-bottom: 6px; }
+.cov-badge { margin-left: auto; font-size: 11px; font-weight: 500; color: #9cdcfe; background: rgba(79,193,255,.12);
+  border: 1px solid rgba(79,193,255,.28); border-radius: 999px; padding: 1px 8px; }
+.cov-sub { color: #8a8a8a; font-size: 11px; margin: 2px 0 8px; word-break: break-all; }
+.cov-row { display: grid; grid-template-columns: minmax(120px, 1.1fr) 2fr minmax(86px, auto);
+  gap: 10px; align-items: center; padding: 4px 0; font-size: 12px; color: #cfcfcf; }
+.cov-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cov-track { height: 8px; background: rgba(255,255,255,.08); border-radius: 999px; overflow: hidden; }
+.cov-fill { display: block; height: 100%; background: linear-gradient(90deg, #23a8f2, #4ec9b0); border-radius: 999px; }
+.cov-pct { text-align: right; font-variant-numeric: tabular-nums; color: #e6e6e6; }
+.cov-run { border-top: 1px solid rgba(255,255,255,.06); padding-top: 8px; margin-top: 8px; }
+.cov-run:first-of-type { border-top: 0; margin-top: 0; padding-top: 0; }
+.cov-run-head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; font-size: 12px; }
+.cov-run-test { font-weight: 600; color: #e6e6e6; }
+.cov-run-head .cov-badge { margin-left: 0; }
+.cov-run-head .cov-pct { margin-left: auto; }
+.cov-run .cov-sub { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

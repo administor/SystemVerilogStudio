@@ -51,4 +51,8 @@ def test_uvm_tally_regex_reads_summary_lines_only():
 def test_default_project_and_exe_constants():
     mod = _load()
     assert mod.DEFAULT_EXE.endswith(os.path.join("dist", "SystemVerilogStudio.exe"))
-    assert "axi4-verification" in mod.DEFAULT_PROJECT
+    # Default must be portable (bundled fixture), never a developer-machine path.
+    assert os.path.isabs(mod.DEFAULT_PROJECT)
+    assert os.path.isdir(mod.DEFAULT_PROJECT)
+    assert os.path.basename(mod.DEFAULT_PROJECT) == "uart_uvm"
+    assert "svstudio" in mod.DEFAULT_PROJECT.replace("\\", "/").lower()

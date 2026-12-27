@@ -79,6 +79,7 @@
         <button class="act" data-view="graph" data-i18n-title="act.graph" title="Design graph (Ctrl+Shift+G)"><span class="codicon codicon-graph"></span></button>
         <button class="act" data-view="search" data-i18n-title="act.search" title="Find in project (Ctrl+Shift+F)"><span class="codicon codicon-search"></span></button>
         <button class="act" data-view="waveform" data-i18n-title="act.waveform" title="Simulation wave & log (Verdi-style -ssf)"><span class="codicon codicon-pulse"></span></button>
+        <button class="act" data-view="coverage" data-i18n-title="act.coverage" title="Verification coverage report"><span class="codicon codicon-graph-line"></span></button>
       </div>
       <div class="activity bottom">
         <button class="act" data-view="chat" data-i18n-title="act.chat" title="AI Assistant (Ctrl+Shift+C)"><span class="codicon codicon-comment-discussion"></span></button>
@@ -195,6 +196,16 @@
             </div>
             <div class="view-sub" id="searchInfo"></div>
             <div class="view-body"><div id="searchResults" class="search-results"></div></div>
+          </div>
+          <div class="feature-view hidden" id="view-coverage" data-pane="coverage" data-pane-title="覆盖率" data-pane-kind="coverage">
+            <div class="view-header"><span class="codicon codicon-graph-line"></span> <span data-i18n="coverage.title">Coverage</span>
+              <span class="view-sub" id="coverageSummary"></span>
+              <span class="header-actions">
+                <button id="coverageRefresh" class="codicon-btn" data-i18n-title="coverage.refreshTitle" title="Refresh coverage report"><span class="codicon codicon-refresh"></span> <span data-i18n="coverage.refresh">Refresh</span></button>
+              </span>
+            </div>
+            <div class="view-sub" id="coverageInfo"></div>
+            <div class="view-body coverage-body" id="coverageBody"></div>
           </div>
           <div class="feature-view hidden" id="view-waveform">
             <div class="view-header"><span class="codicon codicon-pulse"></span> <span data-i18n="wave.title">Simulation Waveform &amp; Log</span>

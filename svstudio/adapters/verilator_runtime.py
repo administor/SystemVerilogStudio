@@ -276,11 +276,17 @@ class VerilatorRuntimeMixin:
                             env.pop("VERILATOR_SOLVER", None)
                     except (OSError, ValueError):
                         pass
-            parts = env.get("PATH", "").split(os.pathsep)
-            for b in reversed(bins):  # prepend, first-wins
-                if b and b not in parts:
-                    parts.insert(0, b)
-            env["PATH"] = os.pathsep.join(parts)
+            # Put managed dirs first in intended priority order. Pre-existing
+            # PATH entries (e.g. C:\cygwin64\bin when launched from a Cygwin/
+            # MSYS shell) must be moved/removed rather than left in place:
+            # otherwise the bundled DLL fallback can end up *ahead* of the
+            # real Cygwin bin and hijack cygwin1.dll root detection.
+            parts = [p for p in env.get("PATH", "").split(os.pathsep) if p]
+            managed = {os.path.normcase(os.path.normpath(b))
+                       for b in bins if b}
+            parts = [p for p in parts
+                     if os.path.normcase(os.path.normpath(p)) not in managed]
+            env["PATH"] = os.pathsep.join(list(bins) + parts)
             if "VERILATOR_ROOT" not in env:
                 # A configured verilator_root (tools.toml [simulator.verilator])
                 # wins over layout auto-detection. Translate it to the form the

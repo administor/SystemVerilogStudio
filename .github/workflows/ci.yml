@@ -6,31 +6,77 @@ on:
     tags: ["v*"]
   pull_request:
     branches: [master, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  PYTHONIOENCODING: utf-8
 
 jobs:
   # ------------------------------------------------------------------ lint
   lint:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
-      - name: Node syntax check (web frontend + VS Code extension)
-        run: |
-          node --check svstudio/web/app.js
-          node --check packaging/vscode-extension/extension.js
-
-  # ------------------------------------------------------------------ test
-  test:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Install uv
-        uses: astral-sh/setup-uv@v3
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+      - name: Node syntax check (web frontend + VS Code extension)
+        run: |
+          node --check svstudio/web/app.js
+          node --check svstudio/web/i18n.js
+          node --check svstudio/web/app-dock.js
+          node --check packaging/vscode-extension/extension.js
+      - name: Python syntax check (compileall)
+        run: python -m compileall -q svstudio scripts tests
+
+  # -------------------------------------------------------------- contract
+  # Fast gate: public API / INTERFACES.md truth-source contract must stay valid.
+  contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: "uv.lock"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Sync environment
+        run: uv sync --extra test
+      - name: Run contract tests
+        run: uv run pytest tests/contract -q --timeout=120
+
+  # ------------------------------------------------------------------ test
+  test:
+    name: test (py${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: "uv.lock"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
       - name: Sync environment
         run: uv sync --extra test
       # Project-local temp: the sandbox/CI runner may restrict system Temp.
@@ -39,16 +85,12 @@ jobs:
           TMP: ${{ github.workspace }}/.pytest-tmp
           TEMP: ${{ github.workspace }}/.pytest-tmp
         run: |
+          mkdir -p reports
           uv run pytest --ignore-glob="tests/unit/test_cloud_*.py" \
             --basetemp=.pytest-tmp -o tmp_path_retention_policy=all \
-            --timeout=120 -k "not studio_main" -q
-
+            --timeout=120 -k "not studio_main" -q \
+            --junitxml=reports/pytest-py${{ matrix.python-version }}.xml
       # Native folder-dialog regression guard (mocked, no display needed).
-      # The human-flow GUI tests drive a *real browser* against `svstudio web`,
-      # so they never launch the pywebview shell. These pin StudioApi.pick_folder
-      # + the js_api wiring that the human-flow tests can't reach -- the exact
-      # slice that let the 2026-07-26 silent "Open Folder -> manual path prompt"
-      # bug ship. Marked gui_shell and mocked so they run on ubuntu-latest.
       - name: Desktop shell regression tests (native folder dialog)
         env:
           TMP: ${{ github.workspace }}/.pytest-tmp
@@ -57,19 +99,108 @@ jobs:
           uv run pytest -m gui_shell \
             --basetemp=.pytest-tmp -o tmp_path_retention_policy=all \
             --timeout=120 -q
+      - name: Upload JUnit report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: junit-py${{ matrix.python-version }}
+          path: reports/pytest-py${{ matrix.python-version }}.xml
+          if-no-files-found: ignore
+
+  # ---------------------------------------------------------- windows-smoke
+  # Windows path/encoding/Cygwin-probe guards (fast subset; full suite runs on Linux).
+  windows-smoke:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: "uv.lock"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Sync environment
+        run: uv sync --extra test
+      - name: Run Windows-sensitive tests
+        shell: bash
+        env:
+          TMP: ${{ github.workspace }}/.pytest-tmp
+          TEMP: ${{ github.workspace }}/.pytest-tmp
+        run: |
+          uv run pytest tests/contract tests/unit/test_user_settings.py \
+            tests/unit/test_verilator_runtime.py tests/unit/test_cli_regress.py \
+            tests/unit/test_mcp_server_tool.py tests/unit/test_release_selftest_tool.py \
+            --basetemp=.pytest-tmp -o tmp_path_retention_policy=all \
+            --timeout=120 -q
+
+  # ---------------------------------------------------------- coverage
+  coverage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: "uv.lock"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Sync environment
+        run: uv sync --extra test
+      - name: Measure Python test coverage (gate 20%)
+        env:
+          TMP: ${{ github.workspace }}/.pytest-tmp
+          TEMP: ${{ github.workspace }}/.pytest-tmp
+        run: uv run python scripts/coverage_report.py --html --min 20
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-report
+          path: deliverables/coverage/latest
+
+  # ------------------------------------------------------------ gui-e2e
+  # Real Chromium + real `svstudio web` subprocess (human-flow tests).
+  gui-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: "uv.lock"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Sync environment (test + Playwright)
+        run: uv sync --extra test --extra gui-test
+      - name: Install Chromium for Playwright
+        run: uv run playwright install --with-deps chromium
+      - name: Run GUI / human-flow tests
+        env:
+          TMP: ${{ github.workspace }}/.pytest-tmp
+          TEMP: ${{ github.workspace }}/.pytest-tmp
+        run: |
+          uv run pytest tests/gui -q --basetemp=.pytest-tmp \
+            -o tmp_path_retention_policy=all --timeout=120
 
   # ------------------------------------------------- UVM self-test (real Verilator)
   # Gated regression: compiles the genuine Accellera UVM library + UART-UVM on
-  # a real open-source Verilator and asserts the simulation passes. Runs on
-  # every push/PR so a broken UVM-on-Verilator path never ships silently.
-  # Heavy by design -- a full UVM elaboration takes several minutes, so it is
-  # opt-in via SVSTUDIO_SELFTEST_UVM and isolated in its own job.
+  # a real open-source Verilator and asserts the simulation passes. Heavy by
+  # design; isolated in its own job with a long timeout.
   uvm-selftest:
     runs-on: ubuntu-latest
+    timeout-minutes: 70
     steps:
       - uses: actions/checkout@v4
-      - name: Install uv
-        uses: astral-sh/setup-uv@v3
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: "uv.lock"
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
@@ -83,8 +214,6 @@ jobs:
           sudo apt-get install -y verilator gcc g++ make z3
       - name: Sync environment
         run: uv sync --extra test
-      # The UVM step is gated by SVSTUDIO_SELFTEST_UVM and is now part of the
-      # ALL GREEN verdict, so a UVM regression fails this job.
       - name: Run UVM self-test on real Verilator
         timeout-minutes: 60
         env:
@@ -94,13 +223,65 @@ jobs:
         run: |
           uv run python -m svstudio.selftest
 
+  # ---------------------------------------------------- real-project E2E
+  # Drives the real HTTP IDE backend against a complete bundled UVM
+  # verification project (UART 16550 RTL + UVM testbench on real Verilator)
+  # and asserts: browse -> compile -> simulate -> VCD waveform render ->
+  # coverage evidence (>=2 independent sources). No external paths needed.
+  real-project-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: "uv.lock"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install Verilator + C/C++ toolchain + z3 solver
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y verilator gcc g++ make z3
+      - name: Sync environment
+        run: uv sync --extra test
+      - name: Run real verification-project E2E
+        timeout-minutes: 60
+        env:
+          TMP: ${{ github.workspace }}/.pytest-tmp
+          TEMP: ${{ github.workspace }}/.pytest-tmp
+        run: |
+          mkdir -p .pytest-tmp
+          uv run python scripts/real_project_e2e.py \
+            --project svstudio/selftest/fixtures/uart_uvm \
+            --descriptor .svproject.verilator.json \
+            --in-place \
+            --tests uart_directed_test \
+            --compile-opts '{"trace": true, "coverage": true, "timing": true}' \
+            --report deliverables/real-project-e2e.json
+      - name: Upload E2E evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: real-project-e2e
+          path: |
+            deliverables/real-project-e2e.json
+            svstudio/selftest/fixtures/uart_uvm/sim/logs/*.log
+            svstudio/selftest/fixtures/uart_uvm/sim/logs/*.vcd
+            svstudio/selftest/fixtures/uart_uvm/coverage.dat
+          if-no-files-found: ignore
+
   # ------------------------------------------------------------- build wheel
   build-wheel:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - name: Install uv
-        uses: astral-sh/setup-uv@v3
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: "uv.lock"
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
@@ -116,20 +297,29 @@ jobs:
   build-exe:
     if: startsWith(github.ref, 'refs/tags/v')
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - name: Install uv
-        uses: astral-sh/setup-uv@v3
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: "uv.lock"
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Install gui extra (pywebview native window backend)
-        run: uv sync --extra gui
+      - name: Sync environment (gui + studio/PyInstaller extras)
+        run: uv sync --extra gui --extra studio
       - name: PyInstaller native binary (studio.spec)
+        shell: bash
+        env:
+          TMP: ${{ github.workspace }}/.pyinstaller-tmp
+          TEMP: ${{ github.workspace }}/.pyinstaller-tmp
         run: |
+          mkdir -p "$TMP"
           uv run python -m PyInstaller packaging/pyinstaller/studio.spec \
             --noconfirm --distpath packaging/pyinstaller/out
       - uses: actions/upload-artifact@v4
@@ -141,6 +331,7 @@ jobs:
   build-vsix:
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -155,3 +346,61 @@ jobs:
         with:
           name: svstudio-vsix
           path: packaging/vscode-extension/*.vsix
+
+  # ------------------------------------------------------------- all-checks
+  # Single required status check for branch protection (see
+  # docs/DEVELOPMENT_WORKFLOW.md). Fails if any required job did not succeed.
+  all-checks:
+    if: always()
+    needs: [lint, contract, test, windows-smoke, coverage, gui-e2e, uvm-selftest, real-project-e2e, build-wheel]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify all required jobs passed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          python - <<'PY'
+          import json, os, sys
+          needs = json.loads(os.environ["NEEDS"])
+          failed = {}
+          for name, info in needs.items():
+              result = info.get("result", "unknown")
+              print(f"{name}: {result}")
+              if result != "success":
+                  failed[name] = result
+          if failed:
+              print("Required CI jobs failed:", failed, file=sys.stderr)
+              sys.exit(1)
+          print("All required CI checks passed.")
+          PY
+
+  # --------------------------------------------------------------- release
+  # Tagged release (v*): attach wheel + native binaries + vsix to GitHub Release.
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [all-checks, build-wheel, build-exe, build-vsix]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+      - name: Publish GitHub Release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          mapfile -t FILES < <(find release-assets -type f | sort)
+          printf 'Release assets:\n%s\n' "${FILES[@]}"
+          if [ "${#FILES[@]}" -eq 0 ]; then
+            echo "No release assets found" >&2
+            exit 1
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${FILES[@]}" --clobber
+          else
+            gh release create "$TAG" "${FILES[@]}" --title "$TAG" --generate-notes
+          fi

@@ -393,6 +393,30 @@ def test_bundled_verilator_runtime_env_ordering():
                 assert entries.index(real_bin) < entries.index(fallback)
 
 
+@pytest.mark.skipif(os.name != "nt", reason="bundled Verilator is Windows-only")
+def test_bundled_verilator_env_reorders_preinstalled_cygwin_bin(monkeypatch):
+    """If PATH already contains the bundled fallback ahead of a real Cygwin
+    bin (e.g. launched from a Cygwin/MSYS shell), the env builder must move
+    the real Cygwin bin before the fallback -- otherwise cygwin1.dll root
+    detection is hijacked by the bundled copy."""
+    a = VerilatorSimulatorAdapter(path="verilator")
+    if not a._bundled_tools_dir():
+        pytest.skip("bundled verilator_bin.exe not present")
+    tools = _repo_tools_dir()
+    fallback = os.path.join(tools, "cygwin")
+    if not os.path.isdir(fallback):
+        pytest.skip("bundled cygwin fallback dir not present")
+    real_bin = r"C:\fake-cygwin\bin"
+    monkeypatch.setattr(
+        VerilatorSimulatorAdapter, "_cygwin_bin_candidates",
+        staticmethod(lambda: [real_bin]),
+    )
+    monkeypatch.setenv("PATH", os.pathsep.join(
+        [fallback, r"C:\Windows", real_bin, r"C:\Windows\System32"]))
+    entries = a._verilator_env(["verilator", "--binary"])["PATH"].split(os.pathsep)
+    assert entries.index(real_bin) < entries.index(fallback)
+
+
 # --- incremental build cache ------------------------------------------------
 def test_incremental_build_cache_round_trip(tmp_path):
     """An unchanged build stamp turns compile into an instant cache hit; a

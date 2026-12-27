@@ -159,6 +159,7 @@ const MENUS = {
     { sep: true },
     { label: '查看报告', shortcut: '', action: 'regressReport' },
     { label: '设置门禁', shortcut: '', action: 'regressGate' },
+    { label: '覆盖率报告', shortcut: '', action: 'openCoverage' },
   ],
   debug: [
     { label: '波形调试', shortcut: '', action: 'debugWaveform' },
@@ -622,7 +623,7 @@ function switchView(view, fromUser = true) {
   if (fromUser) _viewTouchedByUser = true;
   State.activeView = view;
   $$("#activitybar .act").forEach((b) => b.classList.toggle("active", b.dataset.view === view));
-  const featureViews = { metrics: "view-metrics", recommend: "view-recommend", graph: "view-graph", chat: "view-chat", search: "view-search", waveform: "view-waveform" };
+  const featureViews = { metrics: "view-metrics", recommend: "view-recommend", graph: "view-graph", chat: "view-chat", search: "view-search", waveform: "view-waveform", coverage: "view-coverage" };
   if (featureViews[view]) {
     $("#editorArea").classList.add("hidden");
     $("#featureArea").classList.remove("hidden");
@@ -632,6 +633,7 @@ function switchView(view, fromUser = true) {
     if (view === "graph") showGraph();
     if (view === "search") enterSearchView();
     if (view === "waveform") loadWaveformView();
+    if (view === "coverage") loadCoverage();
   } else {
     // explorer / search -> show the editor
     showEditor();
@@ -1673,6 +1675,7 @@ function handleMenuAction(action) {
     case 'regressRun': doRegressRun(); break;
     case 'regressStop': doRegressStop(); break;
     case 'regressReport': doRegressReport(); break;
+    case 'openCoverage': switchView('coverage'); break;
     case 'checkUpdate': doCheckUpdate(); break;
     case 'gitShowChanges': doGitShowChanges(); break;
     case 'gitCommit': doGitCommit(); break;
@@ -2666,6 +2669,98 @@ function renderRegress(data) {
       + `</div>`;
   }
   appendDebug(html);
+}
+
+/* ---------------- Verification coverage view ---------------- */
+function _covPct(v) {
+  var n = Number(v) || 0;
+  return Math.max(0, Math.min(100, n));
+}
+function _covMetricsHtml(metrics, withTest) {
+  return (metrics || []).map((m) => {
+    var pct = _covPct(m.percent);
+    var label = (withTest && m.test ? esc(m.test) + ' · ' : '') + esc(m.name || '');
+    return '<div class="cov-row"><span class="cov-name">' + label + '</span>' +
+      '<span class="cov-track"><span class="cov-fill" style="width:' + pct.toFixed(1) + '%"></span></span>' +
+      '<span class="cov-pct">' + pct.toFixed(1) + '%</span></div>';
+  }).join("");
+}
+function renderCoverage(data) {
+  var body = $('#coverageBody'); if (!body) return;
+  var info = $('#coverageInfo'); var sum = $('#coverageSummary');
+  if (sum) sum.textContent = "";
+  if (!data || !data.ok) {
+    if (info) info.textContent = "";
+    body.innerHTML = '<div class="kv" data-i18n="coverage.empty">No coverage data yet.</div>';
+    return;
+  }
+  var runs = data.functional_runs || [];
+  var code = data.code_coverage || [];
+  var archived = data.archived;
+  var wf = data.waveform_activity;
+  if (info) {
+    info.innerHTML = '<span data-i18n="coverage.simLogsCount">Simulation logs</span>: ' + runs.length +
+      ' · <span data-i18n="coverage.codeCount">Code coverage files</span>: ' + code.length;
+  }
+  var parts = [];
+  if (archived && archived.metrics && archived.metrics.length) {
+    parts.push('<section class="cov-card"><div class="cov-card-title"><span class="codicon codicon-archive"></span> ' +
+      '<span data-i18n="coverage.archived">Archived coverage report</span>' +
+      '<span class="cov-badge">' + esc(archived.simulator || '') + (archived.seed != null ? ' · seed ' + esc(String(archived.seed)) : '') + '</span></div>' +
+      '<div class="cov-sub">' + esc(archived.source || '') + '</div>' +
+      _covMetricsHtml(archived.metrics, true) + '</section>');
+  }
+  if (wf) {
+    parts.push('<section class="cov-card"><div class="cov-card-title"><span class="codicon codicon-pulse"></span> ' +
+      '<span data-i18n="coverage.waveform">Waveform activity</span>' +
+      '<span class="cov-badge">' + esc(wf.waveform || '') + '</span></div>' +
+      '<div class="cov-row"><span class="cov-name" data-i18n="coverage.signalsToggled">Signals toggled</span>' +
+      '<span class="cov-track"><span class="cov-fill" style="width:' + _covPct(wf.percent).toFixed(1) + '%"></span></span>' +
+      '<span class="cov-pct">' + _covPct(wf.percent).toFixed(1) + '%</span></div>' +
+      '<div class="cov-sub">' + esc(String(wf.signals_toggled || 0)) + ' / ' + esc(String(wf.signals_total || 0)) +
+      ' · ' + esc(String(wf.transitions || 0)) + '</div></section>');
+  }
+  code.forEach((c) => {
+    var byType = Object.keys(c.by_type || {}).map((k) => {
+      var t = c.by_type[k];
+      var pct = t.total ? (t.covered * 100 / t.total) : 0;
+      return '<div class="cov-row"><span class="cov-name">' + esc(k) + '</span>' +
+        '<span class="cov-track"><span class="cov-fill" style="width:' + _covPct(pct).toFixed(1) + '%"></span></span>' +
+        '<span class="cov-pct">' + _covPct(pct).toFixed(1) + '% (' + t.covered + '/' + t.total + ')</span></div>';
+    }).join("");
+    parts.push('<section class="cov-card"><div class="cov-card-title"><span class="codicon codicon-graph-line"></span> ' +
+      '<span data-i18n="coverage.code">Verilator code coverage</span>' +
+      '<span class="cov-badge">' + esc(c.file || '') + '</span></div>' +
+      '<div class="cov-row"><span class="cov-name" data-i18n="coverage.points">Coverage points</span>' +
+      '<span class="cov-track"><span class="cov-fill" style="width:' + _covPct(c.percent).toFixed(1) + '%"></span></span>' +
+      '<span class="cov-pct">' + _covPct(c.percent).toFixed(1) + '% (' + c.covered + '/' + c.total + ')</span></div>' +
+      byType + '</section>');
+  });
+  if (runs.length) {
+    var rows = runs.slice(0, 20).map((r) => {
+      var max = _covPct(r.max_percent);
+      return '<div class="cov-run"><div class="cov-run-head"><span class="cov-run-test">' + esc(r.test || '') + '</span>' +
+        '<span class="cov-badge">' + esc(r.simulator || '?') + '</span>' +
+        '<span class="cov-sub">' + esc(r.log || '') + '</span>' +
+        '<span class="cov-pct">' + max.toFixed(1) + '%</span></div>' + _covMetricsHtml(r.metrics, false) + '</div>';
+    }).join("");
+    parts.push('<section class="cov-card"><div class="cov-card-title"><span class="codicon codicon-output"></span> ' +
+      '<span data-i18n="coverage.simLogs">Simulation log coverage</span>' +
+      '<span class="cov-badge">' + runs.length + '</span></div>' + rows + '</section>');
+  }
+  body.innerHTML = parts.length ? parts.join("") : '<div class="kv" data-i18n="coverage.empty">No coverage data yet.</div>';
+}
+async function loadCoverage() {
+  var body = $('#coverageBody'); if (!body) return;
+  body.innerHTML = '<div class="kv" data-i18n="coverage.loading">Loading coverage…</div>';
+  try {
+    var d = await apiGet('/api/coverage');
+    renderCoverage(d);
+  } catch (e) {
+    body.innerHTML = '<div class="kv">' + esc(t('覆盖率加载失败：') + (e && e.message ? e.message : e)) + '</div>';
+  }
+  var btn = $('#coverageRefresh');
+  if (btn) btn.onclick = () => loadCoverage();
 }
 
 async function doCheckUpdate() {

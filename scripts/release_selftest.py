@@ -51,7 +51,7 @@ from typing import Any, Dict, List, Optional
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_EXE = os.path.join(ROOT, "dist", "SystemVerilogStudio.exe")
-DEFAULT_PROJECT = r"C:\Users\AI\WorkBuddy\Claw\svstudio-tests\axi4-verification"
+DEFAULT_PROJECT = os.path.join(ROOT, "svstudio", "selftest", "fixtures", "uart_uvm")
 
 _UVM_TALLY_RE = re.compile(r"^UVM_(ERROR|FATAL)\s*:\s*(\d+)\s*$", re.M)
 

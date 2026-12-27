@@ -36,7 +36,7 @@ slang = ["pyslang"]
 gui = ["pywebview>=5.0"]
 # Everything you need to build the standalone binary (packaging/pyinstaller/studio.spec)
 studio = ["pywebview>=5.0", "PyInstaller>=6.0"]
-test = ["pytest>=7.0", "pytest-timeout>=2.0"]
+test = ["pytest>=7.0", "pytest-timeout>=2.0", "pytest-cov>=4.0", "coverage>=7.0"]
 # Anthropomorphic GUI/E2E tests (tests/gui): drive the real web UI with a
 # headless browser simulating human flows (open project, find in files, rename).
 # Gracefully skipped when the browser isn't installed — install with
@@ -91,3 +91,23 @@ markers = [
     "gui_shell: desktop shell (pywebview) tests; mocked so they run headless with no display",
 ]
 addopts = ["-m", "not slow"]
+
+[tool.coverage.run]
+branch = true
+source = ["svstudio"]
+omit = [
+    "svstudio/thirdparty/*",
+    "svstudio/tools/*",
+    "svstudio/web/*",
+    "svstudio/selftest/uvm/*",
+    "svstudio/selftest/fixtures/*",
+]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+exclude_lines = [
+    "pragma: no cover",
+    "if __name__ == .__main__.:",
+    "raise NotImplementedError",
+]

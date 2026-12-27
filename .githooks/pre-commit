@@ -1,0 +1,31 @@
+#!/bin/sh
+# SVStudio fast pre-commit gate (<15s):
+#   1. staged whitespace/conflict check
+#   2. frontend/extension JS syntax checks (if node is available)
+#   3. public-contract tests (contract-first guard)
+#
+# Enable once with:  make hooks   (git config core.hooksPath .githooks)
+# Bypass only for emergency: git commit --no-verify
+set -e
+
+echo "[pre-commit] checking staged diff ..."
+git diff --cached --check
+
+if command -v node >/dev/null 2>&1; then
+  echo "[pre-commit] node --check frontend/extension ..."
+  node --check svstudio/web/app.js
+  node --check svstudio/web/i18n.js
+  node --check svstudio/web/app-dock.js
+  node --check packaging/vscode-extension/extension.js
+fi
+
+PY="${SVSTUDIO_PY:-python}"
+if [ -x ".venv/Scripts/python.exe" ]; then
+  PY=".venv/Scripts/python.exe"
+elif [ -x ".venv/bin/python" ]; then
+  PY=".venv/bin/python"
+fi
+
+echo "[pre-commit] contract tests ..."
+"$PY" -m pytest tests/contract -q
+echo "[pre-commit] OK"

@@ -1,0 +1,20 @@
+{
+  "mcpServers": {
+    "svstudio": {
+      "command": "python",
+      "args": [
+        "scripts/svstudio_mcp_server.py"
+      ],
+      "env": {}
+    },
+    "playwright": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "@playwright/mcp@latest",
+        "--headless",
+        "--isolated"
+      ]
+    }
+  }
+}

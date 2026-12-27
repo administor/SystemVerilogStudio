@@ -710,6 +710,14 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError, OSError):
             return None
 
+    def _r_get_coverage(self, qs):
+        """Verification coverage evidence for the opened project."""
+        root = STATE.get("root") or ""
+        if not root:
+            return (400, {"error": "project not opened"})
+        from .coverage import collect_project_coverage
+        return (200, collect_project_coverage(root))
+
     def _r_get_waveform_view(self, qs):
         root = STATE.get("root") or ""
         raw = qs.get("path", [""])[0]
@@ -1501,6 +1509,7 @@ _GET_ROUTES = {
     "/api/waveform/list": ("root", "_r_get_waveform_list"),
     "/api/logs/list": ("root", "_r_get_logs_list"),
     "/api/logs/read": ("root", "_r_get_logs_read"),
+    "/api/coverage": ("root", "_r_get_coverage"),
     "/api/pane/snapshot": (None, "_r_get_pane_snapshot"),
     "/api/pane/events": (None, "_r_get_pane_events"),
 }

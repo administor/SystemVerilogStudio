@@ -583,7 +583,11 @@ def _run_real_verilator_uvm() -> dict:
     attempted = [p for p in projects.values() if p.get("attempted")]
     all_ok = all(p.get("ok") for p in attempted) if attempted else False
     detail = "; ".join(
-        "%s=%s" % (k, "OK" if v.get("ok") else "FAIL")
+        "%s=%s%s" % (
+            k, "OK" if v.get("ok") else "FAIL",
+            "" if v.get("ok") else
+            (" [" + str(v.get("detail") or "") + "]"
+             if v.get("detail") else ""))
         for k, v in projects.items())
     return {"attempted": any_attempted, "ok": all_ok,
             "detail": detail, "projects": projects}

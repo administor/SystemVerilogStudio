@@ -33,12 +33,17 @@ def test_verilator_solver_survives_sanitising():
 def test_verilator_solver_survives_even_when_env_is_oversized():
     # An oversized inherited variable must not cost us VERILATOR_SOLVER.
     big = {f"VAR_{i}": "x" * 1024 for i in range(40)}
+    # One variable above MAX_VAR_BYTES (32 KB) must be dropped on every platform;
+    # Linux has no equivalent of Cygwin's whole-block 32 KB exec limit.
+    big["VAR_HUGE"] = "x" * (40 * 1024)
     big["PATH"] = "C:\\windows\\system32"
     big["VERILATOR_SOLVER"] = "C:\\svstudio\\tools\\z3.exe"
     out = sanitized_env(big, argv=["verilator", "--binary"])
     assert out.get("VERILATOR_SOLVER") == "C:\\svstudio\\tools\\z3.exe"
-    # sanity: pruning actually happened (not all 40 oversized vars survived)
-    assert sum(1 for k in out if k.startswith("VAR_")) < 40
+    assert "VAR_HUGE" not in out
+    if os.name == "nt":
+        # sanity: Cygwin total-budget pruning also dropped some 1 KB vars
+        assert sum(1 for k in out if k.startswith("VAR_")) < 40
 
 
 def test_verilator_solver_absent_is_passed_through():

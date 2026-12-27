@@ -336,11 +336,12 @@ def test_inject_z3_leaves_a_host_z3_unpinned(entry, monkeypatch, tmp_path):
     # A user-installed z3 on PATH should stay the default; we must not force a
     # probably-worse explicit VERILATOR_SOLVER over it.
     monkeypatch.setattr(entry, "_app_dir", lambda: str(tmp_path / "app"))
-    monkeypatch.setattr(entry.shutil, "which", lambda name: r"D:\z3\z3.exe" if name == "z3" else None)
-    monkeypatch.setenv("PATH", r"C:\windows\system32")
+    host_z3 = r"D:\z3\z3.exe" if os.name == "nt" else "/usr/bin/z3"
+    monkeypatch.setattr(entry.shutil, "which", lambda name: host_z3 if name == "z3" else None)
+    monkeypatch.setenv("PATH", r"C:\windows\system32" if os.name == "nt" else "/usr/bin")
     monkeypatch.delenv("VERILATOR_SOLVER", raising=False)
     used = entry._inject_z3()
-    assert used == r"D:\z3\z3.exe"
+    assert used == host_z3
     assert "VERILATOR_SOLVER" not in os.environ, "host z3 must not be pinned"
 
 

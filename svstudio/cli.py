@@ -33,6 +33,9 @@ SystemVerilogStudio symbols --file top.sv
 
 # Show what the suite can do on this machine
 SystemVerilogStudio capabilities
+
+# Batch test-case regression (parallel, timeout, pass gate, HTML report)
+SystemVerilogStudio regress --root ./proj --list regress.list --jobs 4 --gate 1.0
 """
 
 from __future__ import annotations
@@ -180,6 +183,83 @@ def cmd_selftest(args):
         import json
         print(json.dumps(r, indent=2, default=str))
     return 0 if r["summary"]["all_green"] else 1
+
+
+def cmd_regress(args):
+    """Run batch test-case regression from a regress.list file."""
+    import json
+    from .project_config import ProjectConfig
+    from .regress import RegressionRunner
+    from .regress_report import write_report
+
+    root = os.path.abspath(args.root)
+    if not os.path.isdir(root):
+        print(f"project root not found: {root}", file=sys.stderr)
+        return 2
+    cfg = ProjectConfig.load(root)
+    rcfg = dict(cfg.regress or {})
+    list_rel = args.list or rcfg.get("list") or "regress.list"
+    list_path = list_rel if os.path.isabs(list_rel) else os.path.join(root, list_rel)
+    if not os.path.isfile(list_path):
+        print(f"regress list not found: {list_path}", file=sys.stderr)
+        return 2
+    jobs = args.jobs if args.jobs is not None else rcfg.get("jobs", 1)
+    timeout = args.timeout if args.timeout is not None else rcfg.get("timeout")
+    gate = args.gate if args.gate is not None else rcfg.get("gate")
+
+    app = StudioApp().configure().register_adapters()
+    suite = app.build_suite(root=root).suite()
+    sim_name = args.simulator or cfg.simulator
+    if sim_name:
+        suite.select_simulator(sim_name)
+    files = None
+    if args.files:
+        files = [
+            f if os.path.isabs(f) else os.path.normpath(os.path.join(root, f))
+            for f in args.files
+        ]
+    elif cfg.filelist:
+        files = [
+            rel if os.path.isabs(rel) else
+            os.path.normpath(os.path.join(root, rel))
+            for rel in cfg.filelist
+        ]
+    rep = RegressionRunner(suite, root).run(list_path, {
+        "root": root,
+        "files": files,
+        "jobs": int(jobs) if jobs else 1,
+        "timeout": timeout,
+        "gate": gate,
+    })
+    report_path = args.report or os.path.join(root, "regress_report.html")
+    if not os.path.isabs(report_path):
+        report_path = os.path.join(root, report_path)
+    try:
+        report_path = write_report(rep, root, report_path)
+    except Exception as exc:  # report failure must not hide the result
+        print(f"[warn] could not write report: {exc}", file=sys.stderr)
+    out = dict(rep)
+    out["list"] = list_path
+    out["report"] = report_path
+    out["simulator"] = sim_name or ""
+    if args.json:
+        print(json.dumps(out, indent=2, ensure_ascii=False, default=str))
+    else:
+        for r in rep.get("results", []):
+            status = "PASS" if r.get("ok") else "FAIL"
+            line = f"  [{status}] {r.get('name', '')}  ({r.get('tb', '')})"
+            if r.get("error"):
+                line += f"  -- {r['error']}"
+            print(line)
+        gate_txt = ""
+        if rep.get("gate") is not None:
+            gate_txt = (f"  gate≥{rep.get('gate')}: "
+                        f"{'PASS' if rep.get('gate_pass') else 'FAIL'}")
+        print(f"passed {rep.get('passed', 0)}/{rep.get('total', 0)}  "
+              f"failed {rep.get('failed', 0)}{gate_txt}")
+        print(f"report: {report_path}")
+    ok = rep.get("failed", 0) == 0 and rep.get("gate_pass", True)
+    return 0 if ok else 1
 
 
 def cmd_install_tools(args):
@@ -341,6 +421,26 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--json", action="store_true",
                     help="emit the structured result as JSON instead of a text report")
     sp.set_defaults(func=cmd_selftest)
+
+    sp = sub.add_parser("regress",
+                        help="run batch test-case regression from a regress.list file")
+    sp.add_argument("--root", required=True, help="project root directory")
+    sp.add_argument("--list", default=None,
+                    help="regress.list path (relative to root, default regress.list)")
+    sp.add_argument("--jobs", type=int, default=None,
+                    help="parallel test jobs (default: project config or 1)")
+    sp.add_argument("--timeout", type=int, default=None,
+                    help="per-test timeout in seconds (default: config or none)")
+    sp.add_argument("--gate", type=float, default=None,
+                    help="minimum pass ratio 0..1 (default: config or none)")
+    sp.add_argument("--simulator", default=None,
+                    help="simulator adapter id override (e.g. verilator/iverilog)")
+    sp.add_argument("--files", nargs="*", default=None,
+                    help="optional source file list overriding .svproject.json filelist")
+    sp.add_argument("--report", default=None,
+                    help="HTML report path (default: <root>/regress_report.html)")
+    sp.add_argument("--json", action="store_true", help="emit JSON result")
+    sp.set_defaults(func=cmd_regress)
 
     return p
 

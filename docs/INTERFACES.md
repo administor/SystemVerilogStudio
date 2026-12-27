@@ -636,7 +636,58 @@ def render_file(vcd_path: str, out_html: str) -> str
 - `/json/list` 中存在独立 `popout.html` target（真实浏览器证据）；
 - DOM / CSS 中 `.float-window`、`.float-head` 为零；
 - 回嵌后节点仍在原父容器、`pane-offsite` 与占位卡均消失；
-- `popout.html` 与波形页一样零外链（无 `http://`、`<script src=`、`@import`、`url(http`）。
+- `popout.html` 与波形页一样零外链（无 `http://`、`@import`、`url(http`；仅允许同源本地 `i18n.js`，外部 script src 禁止）。
+
+## 13. 批量回归 / MCP / 覆盖率工具契约（2026-12-26 新增）
+
+### 13.1 CLI 批量回归 `SystemVerilogStudio regress`
+
+```
+SystemVerilogStudio regress --root <project> [--list regress.list]
+    [--jobs N] [--timeout SEC] [--gate 0..1] [--simulator ID]
+    [--files FILE ...] [--report OUT.html] [--json]
+```
+
+- 默认值来自 `.svproject.json` 的 `regress` / `filelist` / `simulator` / `sim_params`；
+  未指定时回退 `regress.list`、`jobs=1`。
+- 用例格式：`<top_module>  <tb.sv>` 或仅 `<tb.sv>`；逐用例编译/仿真，并发由 `jobs` 控制。
+- HTML 报告写入 `--report` 或 `<root>/regress_report.html`（自包含、离线，见 §12 / `regress_report.py`）。
+- 退出码：`0` 全部通过且满足 gate；`1` 有失败用例或 gate 未通过；`2` 参数错误 / 根目录或列表缺失。
+- `--json` 输出：`{total, passed, failed, gate, gate_pass, results[], list, report, simulator}`。
+
+### 13.2 MCP stdio server（`scripts/svstudio_mcp_server.py`）
+
+- 传输：MCP stdio（每行一个 JSON-RPC 2.0 消息）；支持 `initialize`、
+  `notifications/initialized`、`ping`、`tools/list`、`tools/call`、`resources/list`、`prompts/list`。
+- 返回：`tools/call` → `result.content[0].text` 为 JSON 字符串，`isError` 表示执行异常；
+  未知 tool/method 返回 JSON-RPC error。
+- 工具名（稳定契约）：`svstudio_capabilities`、`svstudio_project_analysis`、
+  `svstudio_list_sources`、`svstudio_search`、`svstudio_discover_tests`、
+  `svstudio_compile`、`svstudio_simulate`、`svstudio_run_regression`、
+  `svstudio_coverage`、`svstudio_release_selftest`。
+- 关键参数：`root`（必填，除 capabilities/coverage/释放自测）；`svstudio_run_regression`
+  支持 `list` 或 `lists[]` 聚合、`jobs`、`timeout`、`gate`、`report`；`svstudio_simulate`
+  支持 `uvm_test`、`trace`、`timeout`，并持久化仿真 log（`log_file`）。
+- 仅标准库实现；项目 `.mcp.json` 以 `python scripts/svstudio_mcp_server.py` 注册。
+
+### 13.3 覆盖率脚本（`scripts/coverage_report.py`）
+
+```
+python scripts/coverage_report.py [--pytest-args "tests/unit"]
+    [--include-cloud] [--min PCT] [--html|--no-html] [--out DIR]
+    [--json] [--run-timeout SEC]
+```
+
+- 依赖 `pytest-cov`（`pyproject.toml` `[project.optional-dependencies].test` 包含
+  `pytest-cov>=4.0` / `coverage>=7.0`）；未安装时退出码 `2` 并提示安装命令。
+- 默认选择与 CI 相同（忽略 `tests/unit/test_cloud_*.py`、`-k "not studio_main"`，
+  `--timeout=120`，项目本地 `.pytest-tmp`）。
+- 输出目录默认 `deliverables/coverage/latest/`：`summary.json`、`coverage.json`、
+  `html/index.html`（`--no-html` 除外）、`pytest-coverage.log`。
+- `summary.json` 字段：`ok, returncode, percent_covered, covered_lines, num_statements,
+  missing_lines, num_branches, covered_branches, files_lowest[], files_total,
+  html, out_dir, min_required, min_passed`。
+- 退出码：pytest 失败返回其退出码；`--min` 未达标返回 `1`；全部通过且达标返回 `0`。
 
 ## 附录 A. 依赖方向与并行工作包（§3.4）
 
