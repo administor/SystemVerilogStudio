@@ -206,6 +206,9 @@ make coverage
     `/regression`、`/release`；
   - `.mcp.json` — `svstudio`（自研 stdio MCP：项目分析/编译/仿真/批量回归/覆盖率/发布自测）与
     `playwright`（真实浏览器 UI 验收）。首次使用请在 Claude Code 中批准项目 MCP，或重启会话。
+  - **WorkBuddy 资产**：`.workbuddy/skills/systemverilog-studio/SKILL.md`（工程总纲 Skill）、
+    `.workbuddy/prompts/`（6 个可复用提示词模板，与 `.claude/commands/` 对齐）；
+    在 WorkBuddy 中把 `scripts/svstudio_mcp_server.py` 注册为 stdio MCP 即可使用同样的 10 个工具。
 
 ### 开发流程与持续 CI
 

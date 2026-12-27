@@ -6,6 +6,11 @@ All notable changes to SVStudio are documented here. The format is based on
 
 ## [Unreleased]
 
+### 2026-12-27 — WorkBuddy Skill / MCP / 提示词资产
+- 新增 `.workbuddy/skills/systemverilog-studio/SKILL.md`：WorkBuddy 原生工程总纲 Skill（架构铁律、命令、MCP 工具、CI/五证交付、UVM on Verilator 坑）；同步安装到用户级 `~/.workbuddy/skills/`。
+- 新增 `.workbuddy/prompts/` 6 个提示词模板（`feature`/`design-review`/`coverage`/`regression`/`release`/`ui-review`），与 `.claude/commands/` 对齐。
+- WorkBuddy 侧 `~/.workbuddy/mcp.json` 注册 `svstudio` stdio MCP（10 个工具）；README 与 `docs/INDEX.md` 同步索引。
+
 ### 2026-12-27 — 真实设计验证工程 E2E 入 CI + 覆盖率门禁校准
 - **真实工程 E2E**：`scripts/real_project_e2e.py` 驱动真实 HTTP IDE 后端对内置完整 UVM 工程
   （UART 16550 RTL + UVM testbench + 真实 Verilator）执行目录浏览、源码读取、编译、仿真、

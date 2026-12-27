@@ -17,6 +17,8 @@
 | [DEVELOPMENT_WORKFLOW.md](DEVELOPMENT_WORKFLOW.md) | **大型工程开发流程与持续 CI**（分支/PR、本地命令、CI 流水线、覆盖率门禁、发布流程） |
 | [README.md](../README.md) | 项目主页：安装、用法、依赖、许可 |
 | [CLAUDE.md](../CLAUDE.md) | AI 协作开发指南：分层、命令、工程铁律、Skills/MCP/提示词索引 |
+| [.workbuddy/skills/systemverilog-studio/SKILL.md](../.workbuddy/skills/systemverilog-studio/SKILL.md) | WorkBuddy 工程总纲 Skill（架构铁律、命令、MCP、CI/交付、UVM 坑） |
+| [.workbuddy/prompts/](../.workbuddy/prompts/) | WorkBuddy 提示词模板（feature / design-review / coverage / regression / release / ui-review） |
 
 ## 2. 架构与设计
 
