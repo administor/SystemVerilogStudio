@@ -411,7 +411,7 @@ def main(argv=None) -> int:
     ap.add_argument("--root", default=None, help="project directory to open on launch")
     ap.add_argument("--port", type=int, default=0, help="HTTP port (0 = auto)")
     ap.add_argument("--no-window", action="store_true",
-                    help="serve only; open in your browser instead of a native window")
+                    help="serve only; open no window at all (CI / headless)")
     ap.add_argument("--no-dialog", action="store_true",
                     help="never pop a message box (automation / CI)")
     ap.add_argument("--version", action="store_true", help="print version and exit")
@@ -546,8 +546,8 @@ def main(argv=None) -> int:
     if mode == "app":
         _notify(
             "SystemVerilogStudio",
-            "原生窗口不可用（缺少 .NET 运行时），已在无边框应用窗口中打开。\n\n"
-            f"{native_error}\n\n地址：{url}",
+            "原生窗口不可用，已改用无边框应用窗口打开。\n\n"
+            f"原因：{native_error}\n\n地址：{url}",
             enabled=not args.no_dialog,
         )
     else:
