@@ -61,6 +61,13 @@ module top;
   uart_if in1 (clock);
   uart_if in2 (clock1);
 
+  `ifdef SVSTUDIO_WAVEFORM
+  initial begin
+    $dumpfile("uart_uvm.vcd");
+    $dumpvars(0, top);
+  end
+  `endif
+
   initial begin
     uvm_config_db#(virtual uart_if)::set(null, "*", "vif_0", in1);
     uvm_config_db#(virtual uart_if)::set(null, "*", "vif_1", in2);

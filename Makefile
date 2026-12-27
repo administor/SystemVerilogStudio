@@ -77,7 +77,7 @@ e2e:
 		--project svstudio/selftest/fixtures/uart_uvm \
 		--descriptor .svproject.verilator.json \
 		--in-place --tests uart_directed_test \
-		--compile-opts '{"trace": true, "coverage": true, "timing": true}' \
+		--compile-opts '{"trace": true, "coverage": true, "timing": true, "verilator_defines": ["SVSTUDIO_WAVEFORM"]}' \
 		--report deliverables/real-project-e2e.json
 
 selftest:
