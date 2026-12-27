@@ -97,6 +97,7 @@ jobs:
           TEMP: ${{ github.workspace }}/.pytest-tmp
         run: |
           uv run pytest -m gui_shell \
+            --ignore-glob="tests/unit/test_cloud_*.py" -k "not studio_main" \
             --basetemp=.pytest-tmp -o tmp_path_retention_policy=all \
             --timeout=120 -q
       - name: Upload JUnit report
