@@ -442,3 +442,133 @@ def test_entrypoint_opens_a_window_even_when_the_native_shell_is_broken(
     log = tmp_path / "app" / "SystemVerilogStudio-error.log"
     assert log.is_file(), "the native failure must be logged for support"
     assert "no .NET runtime" in log.read_text(encoding="utf-8")
+
+
+# --- non-admin launch: manifest, installer, read-only diagnostics ---------
+# A normal user must be able to install and launch the exe without UAC. Both
+# the embedded PE manifest and the Inno Setup scripts are part of that contract,
+# and diagnostics must survive a read-only app directory / CWD.
+
+_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+def test_windows_exe_manifest_requests_as_invoker():
+    """The frozen exe must never request elevation (no UAC prompt)."""
+    import xml.etree.ElementTree as ET
+
+    with open(os.path.join(_PACKAGING, "studio.spec"), encoding="utf-8") as fh:
+        spec = fh.read()
+    assert "manifest=" in spec, "Windows EXE must embed an explicit manifest"
+    start = spec.index("<?xml")
+    end = spec.index("</assembly>") + len("</assembly>")
+    root = ET.fromstring(spec[start:end])
+    level = next(e for e in root.iter() if e.tag.endswith("requestedExecutionLevel"))
+    assert level.get("level") == "asInvoker"
+    assert level.get("uiAccess") == "false"
+    assert "requireAdministrator" not in spec
+    assert "uac_admin=False" in spec
+    assert "console=_console" in spec, "the console subsystem contract must stay intact"
+    # Windows integration declarations kept from PyInstaller's default manifest
+    for marker in ("longPathAware", "supportedOS", "dpiAware", "dpiAwareness"):
+        assert marker in spec, f"manifest lost {marker}"
+
+
+@pytest.mark.parametrize("rel", (
+    "dist/SystemVerilogStudio.iss",
+    "packaging/pyinstaller/installer/SystemVerilogStudio.iss",
+))
+def test_inno_installer_uses_per_user_install_without_admin(rel):
+    """The installer must not require elevation or write machine-wide state."""
+    with open(os.path.join(_ROOT, *rel.split("/")), encoding="utf-8") as fh:
+        text = fh.read()
+    assert "PrivilegesRequired=lowest" in text
+    assert "PrivilegesRequired=admin" not in text
+    assert r"DefaultDirName={localappdata}\Programs\{#MyAppName}" in text
+    assert "{autopf}" not in text and "{pf}" not in text
+    assert "[Registry]" not in text and "HKLM" not in text
+    # Per-user shortcuts + uninstall entry are preserved.
+    assert "[Icons]" in text and "{uninstallexe}" in text
+    assert "{group}" in text and "{autodesktop}" in text
+
+
+def _block_path_open(monkeypatch, blocked_dir):
+    """Make *blocked_dir* behave like a read-only install/CWD location."""
+    import builtins
+
+    blocked = os.path.normcase(os.path.abspath(str(blocked_dir)))
+    real_open = builtins.open
+
+    def picky_open(file, *args, **kwargs):
+        try:
+            path = os.fspath(file)
+        except TypeError:
+            return real_open(file, *args, **kwargs)
+        if os.path.isabs(path) and os.path.normcase(os.path.normpath(path)).startswith(blocked):
+            raise PermissionError(f"read-only location: {path}")
+        return real_open(file, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "open", picky_open)
+
+
+def test_fatal_log_falls_back_to_user_dir_when_app_dir_is_read_only(
+    entry, monkeypatch, tmp_path
+):
+    """A Program Files install must still surface the error and its real path."""
+    app_dir = tmp_path / "app"
+    cfg_dir = tmp_path / "cfg"  # deliberately does not exist yet
+    app_dir.mkdir()
+    monkeypatch.setattr(entry, "_app_dir", lambda: str(app_dir))
+    monkeypatch.setattr(entry, "_user_config_dir", lambda: str(cfg_dir))
+    _block_path_open(monkeypatch, app_dir)
+
+    shown = {}
+
+    class _FakeUser32:
+        @staticmethod
+        def MessageBoxW(_hwnd, text, caption, flags):  # noqa: N802 - Win32 API
+            shown["text"] = text
+            shown["caption"] = caption
+            return 1
+
+    class _FakeCtypes:
+        windll = type("_W", (), {"user32": _FakeUser32})()
+
+    monkeypatch.setitem(sys.modules, "ctypes", _FakeCtypes)
+
+    log_path = entry._report_fatal(RuntimeError("startup exploded"), "startup",
+                                   show_dialog=True)
+    expected = cfg_dir / "SystemVerilogStudio-error.log"
+    assert os.path.normcase(os.path.abspath(log_path)) == os.path.normcase(str(expected))
+    assert "startup exploded" in expected.read_text(encoding="utf-8")
+    if os.name == "nt":
+        assert str(expected) in shown.get("text", ""), \
+            "the message box must name the path actually written"
+
+
+def test_doctor_and_selftest_reports_fall_back_when_cwd_is_read_only(
+    entry, monkeypatch, tmp_path, capsys
+):
+    """--doctor / --selftest must not silently lose their reports."""
+    import json
+
+    from svstudio import selftest as selftest_mod
+
+    blocked = tmp_path / "protected"
+    blocked.mkdir()
+    cfg_dir = tmp_path / "cfg"  # deliberately does not exist yet
+    _block_path_open(monkeypatch, blocked)
+    monkeypatch.setattr(os, "getcwd", lambda: str(blocked))
+    monkeypatch.setattr(entry, "_user_config_dir", lambda: str(cfg_dir))
+    monkeypatch.setattr(selftest_mod, "run_selftest",
+                        lambda verbose=True: {"summary": {"all_green": True}})
+
+    assert entry.main(["--doctor"]) == 0
+    doctor = cfg_dir / "svstudio-doctor.txt"
+    assert doctor.is_file()
+    assert "web UI assets" in doctor.read_text(encoding="utf-8")
+    assert str(doctor) in capsys.readouterr().out
+
+    assert entry.main(["--selftest-json"]) == 0
+    selftest = cfg_dir / "svstudio-selftest.json"
+    assert selftest.is_file()
+    assert json.loads(selftest.read_text(encoding="utf-8"))["summary"]["all_green"] is True

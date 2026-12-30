@@ -16,8 +16,9 @@
 ;   3. Output: dist\SystemVerilogStudio-Setup.exe  (a standard, signed-ready installer)
 ;
 ; The installer is fully self-contained and needs no manual configuration:
-; it copies the binary to {pf}, adds a Start Menu + Desktop shortcut,
-; registers a "Programs and Features" entry, and optionally adds to PATH.
+; it installs per-user to {localappdata}\Programs (no administrator rights),
+; adds a Start Menu + Desktop shortcut and a per-user uninstall entry,
+; and never writes machine-level registry keys or PATH.
 
 #define MyAppName "SystemVerilogStudio"
 #define MyAppVersion "0.1.0"
@@ -33,7 +34,7 @@ AppPublisher={#MyAppPublisher}
 AppPublisherURL={#MyAppURL}
 AppSupportURL={#MyAppURL}
 AppUpdatesURL={#MyAppURL}
-DefaultDirName={autopf}\{#MyAppName}
+DefaultDirName={localappdata}\Programs\{#MyAppName}
 DefaultGroupName={#MyAppName}
 OutputDir=..\dist
 OutputBaseFilename=SystemVerilogStudio-Setup
@@ -41,7 +42,7 @@ SetupIconFile=
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
-PrivilegesRequired=admin
+PrivilegesRequired=lowest
 ; Uninstall everything we wrote; never touch the user's project files.
 UninstallDisplayName={#MyAppName}
 ArchitecturesInstallIn64BitMode=x64

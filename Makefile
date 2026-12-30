@@ -8,6 +8,8 @@
 #   make lint && make contract && make test
 #   make ci-local        # fast CI parity (lint + contract + test + selftest)
 #   make ci-full         # ci-local + coverage gate + GUI E2E + benchmark
+#   make release-smoke   # rebuild exe + publish + full smoke suite (atomic)
+#   make release-smoke-watch  # watch sources and release+smoke on every change
 
 PY ?= uv run python
 UV ?= uv
@@ -17,7 +19,8 @@ export TMP := $(CURDIR)/.pytest-tmp
 export TEMP := $(CURDIR)/.pytest-tmp
 
 .PHONY: help bootstrap lint test contract gui-test coverage selftest regress \
-	benchmark wheel exe vsix hooks e2e ci-local ci-full clean
+	benchmark wheel exe vsix hooks e2e ci-local ci-full \
+	release-smoke release-smoke-check release-smoke-watch clean
 
 help:
 	@echo "Targets:"
@@ -35,6 +38,9 @@ help:
 	@echo "  wheel/exe/vsix  build distributables"
 	@echo "  ci-local    fast CI parity (lint + contract + test + selftest)"
 	@echo "  ci-full     ci-local + coverage + gui-test + benchmark"
+	@echo "  release-smoke  rebuild/publish exe + smoke suite (auto on commit via hooks)"
+	@echo "  release-smoke-check   exit 10 if source changed since last good release"
+	@echo "  release-smoke-watch   watch source tree and release+smoke on each change"
 	@echo "  clean       remove local build/test scratch"
 
 bootstrap:
@@ -102,6 +108,17 @@ exe:
 
 vsix:
 	cd packaging/vscode-extension && npm install && npx --yes @vscode/vsce package
+
+# Automated release + smoke suite. Every code change must produce a freshly
+# built, verified dist/SystemVerilogStudio.exe (see scripts/release_smoke.py).
+release-smoke:
+	python scripts/release_smoke.py --force
+
+release-smoke-check:
+	python scripts/release_smoke.py --check
+
+release-smoke-watch:
+	python scripts/release_smoke.py --watch
 
 # Fast local parity with the PR CI pipeline (see docs/DEVELOPMENT_WORKFLOW.md).
 ci-local: lint contract test selftest

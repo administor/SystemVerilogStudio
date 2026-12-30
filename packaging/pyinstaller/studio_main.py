@@ -160,26 +160,61 @@ def _app_dir() -> str:
     return os.path.dirname(os.path.abspath(__file__))
 
 
+def _write_report(filename: str, content: str,
+                  primary_dir: Optional[str] = None) -> str:
+    """Write a diagnostic report to *primary_dir*, falling back to the user dir.
+
+    A per-user install under ``%LOCALAPPDATA%`` is writable, but a machine-wide
+    install (or a protected CWD) is not: a plain ``open()`` there would fail
+    with PermissionError and silently lose the report. Try the primary location
+    first so portable/double-click behavior and the smoke suite are unchanged,
+    then fall back to ``_user_config_dir()`` (``%APPDATA%\\SVStudio``), creating
+    it as needed.
+
+    Returns the absolute path actually written, or ``""`` when neither worked.
+    """
+    candidates = [primary_dir, _user_config_dir()]
+    seen = set()
+    for directory in candidates:
+        if not directory:
+            continue
+        try:
+            directory = os.path.abspath(directory)
+        except (OSError, ValueError):
+            continue
+        key = os.path.normcase(directory)
+        if key in seen:
+            continue
+        seen.add(key)
+        path = os.path.join(directory, filename)
+        try:
+            os.makedirs(directory, exist_ok=True)
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(content)
+            return path
+        except OSError:
+            continue
+    return ""
+
+
 def _report_fatal(exc: BaseException, context: str = "startup",
                   show_dialog: bool = True) -> str:
     """Make a startup failure *visible* to a double-click user.
 
     A windowed (console-less) PyInstaller build has nowhere to print: an
     exception during boot silently ends the process and the user only sees
-    "nothing happens". So we (1) write a log next to the executable,
-    (2) pop a native message box, and (3) still print for console launches.
+    "nothing happens". So we (1) write a log next to the executable (or to the
+    per-user config dir when that directory is read-only), (2) pop a native
+    message box naming the actual path, and (3) still print for console launches.
     """
     import traceback
 
     detail = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
-    log_path = ""
-    try:
-        log_path = os.path.join(_app_dir(), "SystemVerilogStudio-error.log")
-        with open(log_path, "w", encoding="utf-8") as fh:
-            fh.write(f"SystemVerilogStudio {context} failure\n")
-            fh.write(detail)
-    except OSError:
-        pass
+    log_path = _write_report(
+        "SystemVerilogStudio-error.log",
+        f"SystemVerilogStudio {context} failure\n" + detail,
+        _app_dir(),
+    )
     try:
         print(f"[error] {context} failed: {exc}\n{detail}")
     except Exception:
@@ -443,13 +478,9 @@ def main(argv=None) -> int:
         if args.selftest_json:
             print(payload)
         # A windowed build has no console attached on every launcher, so also
-        # leave the machine-readable report beside where it was launched.
-        try:
-            out = os.path.join(os.getcwd(), "svstudio-selftest.json")
-            with open(out, "w", encoding="utf-8") as fh:
-                fh.write(payload + "\n")
-        except OSError:
-            pass
+        # leave the machine-readable report beside where it was launched (or
+        # in the per-user config dir when CWD is read-only).
+        _write_report("svstudio-selftest.json", payload + "\n", os.getcwd())
         return 0 if report["summary"]["all_green"] else 1
 
     if args.version:
@@ -471,14 +502,11 @@ def main(argv=None) -> int:
         report = _doctor_report(args.tools_toml)
         print(report)
         # A windowed (console=False) build has nowhere to print, so always
-        # leave the report on disk next to wherever it was launched from.
-        try:
-            out = os.path.join(os.getcwd(), "svstudio-doctor.txt")
-            with open(out, "w", encoding="utf-8") as fh:
-                fh.write(report + "\n")
+        # leave the report on disk next to wherever it was launched from (or
+        # in the per-user config dir when CWD is read-only).
+        out = _write_report("svstudio-doctor.txt", report + "\n", os.getcwd())
+        if out:
             print(f"\n(report also written to {out})")
-        except OSError:
-            pass
         return 0
 
     host = "127.0.0.1"

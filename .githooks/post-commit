@@ -1,0 +1,24 @@
+#!/bin/sh
+# SVStudio automatic release gate: runs after every commit.
+#   rebuilds the standalone exe, publishes it atomically to dist/, and runs
+#   the full smoke suite. A failing smoke case leaves the previous good exe
+#   in place and wrote a report under deliverables/release-smoke/.
+#
+# Enable once with:  make hooks   (git config core.hooksPath .githooks)
+# Emergency bypass:  SVSTUDIO_SKIP_RELEASE=1 git commit ...
+set -e
+
+if [ "${SVSTUDIO_SKIP_RELEASE:-0}" = "1" ]; then
+  echo "[post-commit] release skipped (SVSTUDIO_SKIP_RELEASE=1)"
+  exit 0
+fi
+
+PY="${SVSTUDIO_PY:-python}"
+if [ -x ".venv/Scripts/python.exe" ]; then
+  PY=".venv/Scripts/python.exe"
+elif [ -x ".venv/bin/python" ]; then
+  PY=".venv/bin/python"
+fi
+
+echo "[post-commit] release + smoke suite ..."
+"$PY" scripts/release_smoke.py --on-change

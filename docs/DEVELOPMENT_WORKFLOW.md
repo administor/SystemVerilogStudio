@@ -99,9 +99,37 @@ uv run playwright install chromium          # GUI E2E 浏览器（首次）
 make hooks                                  # git config core.hooksPath .githooks
 ```
 
-`make hooks` 启用 `.githooks/pre-commit`：提交前自动执行
-`git diff --cached --check` + JS 语法检查 + `tests/contract` 契约测试（通常 < 15s）。
-紧急情况可 `git commit --no-verify`，但 CI 仍会拦截。
+`make hooks` 启用 `.githooks/`：
+- `pre-commit`：提交前自动执行 `git diff --cached --check` + JS 语法检查 +
+  `tests/contract` 契约测试（通常 < 15s）。
+- `post-commit`：**每次提交后自动发布 + 冒烟**（`scripts/release_smoke.py --on-change`），
+  重建独立 exe、原子替换 `dist/SystemVerilogStudio.exe` 并跑完整冒烟用例集。
+
+紧急情况可 `git commit --no-verify` 跳过 pre-commit，或用
+`SVSTUDIO_SKIP_RELEASE=1 git commit ...` 跳过 post-commit 发布，但 CI 仍会拦截。
+
+### 3.1.1 每次改代码自动发布 + 冒烟（强制工作流）
+
+`scripts/release_smoke.py` 是本地发布与冒烟的唯一入口，保证「改代码 → 发布 → 冒烟」不漏：
+
+```bash
+python scripts/release_smoke.py --check    # 0=已发布最新, 10=源码有变更
+python scripts/release_smoke.py --on-change  # 有变更才重建+冒烟（hook / automation 使用）
+python scripts/release_smoke.py --force    # 强制重建+冒烟（make release-smoke）
+python scripts/release_smoke.py --no-build --quick  # 仅快速冒烟现有 dist exe
+python scripts/release_smoke.py --watch    # 常驻监听源码，每次改动即发布+冒烟
+```
+
+脚本强制把 `TMP`/`TEMP`/`APPDATA` 指向项目内可写目录（Windows PyInstaller 单文件
+启动时依赖 `%TEMP%` 解压，用系统受限 Temp 会直接报 `Could not create temporary
+directory!` 且窗口版 exe 静默退出）。冒烟用例覆盖：bundle 内容、`--version`、
+`--doctor`、**无参数双击启动**（HTTP 200 + 窗口分层降级）、`--no-window` 核心 API
+与前端 JS 资源、前端 JS 语法、`tests/contract`。新 exe 全部 PASS 后才原子替换
+`dist/SystemVerilogStudio.exe` 并复验发布副本；失败则保留旧 exe 与失败报告。
+
+报告：`deliverables/release-smoke/latest.json` + 时间戳副本。
+除 git `post-commit` hook 外，WorkBuddy 定时任务每小时巡检一次未提交改动并触发
+`--on-change`，确保「改了代码但还没提交」也会被发布与冒烟。
 
 ### 3.2 日常命令对照
 
@@ -231,11 +259,8 @@ make coverage
 # 1) 源码自测（可选 UVM：SVSTUDIO_SELFTEST_UVM=1）
 python -m svstudio.selftest
 
-# 2) 重建冻结 exe（Windows）
-TMP="$(pwd)/.pyinstaller-tmp" TEMP="$(pwd)/.pyinstaller-tmp" \
-  python -m PyInstaller packaging/pyinstaller/studio.spec --noconfirm \
-  --distpath packaging/pyinstaller/out
-cp packaging/pyinstaller/out/SystemVerilogStudio.exe dist/SystemVerilogStudio.exe
+# 2) 重建冻结 exe + 原子发布 + 冒烟用例集（推荐，自动隔离 TMP/TEMP）
+python scripts/release_smoke.py --force
 
 # 3) 四证交付闸门（standalone / tests / selftest / waveform / log）
 python scripts/verify_delivery.py --out deliverables/software-company/<YYYY-MM-DD>
