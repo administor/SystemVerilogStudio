@@ -516,6 +516,10 @@ function render(){
       var n=el.getAttribute('data-name');
       st.hidden[n]=!st.hidden[n]; render();
     });
+    el.addEventListener('dblclick',function(ev){
+      ev.preventDefault(); ev.stopPropagation();
+      gotoSource(el.getAttribute('data-name'));
+    });
     el.addEventListener('mousemove',function(ev){
       var sig=S.filter(function(s){return s.name===n;})[0]; if(!sig)return;
       var t=(st.A!=null)?st.A:tAtX(ev.clientX);
@@ -525,6 +529,10 @@ function render(){
     });
     el.addEventListener('mouseleave',function(){tip.style.display='none';});
   });
+}
+function gotoSource(name){
+  if(!name)return;
+  window.parent.postMessage({type:'svstudio:goto-source',signal:name,time:st.A},'*');
 }
 function setWindow(a,b){var lo=Math.min(a,b),hi=Math.max(a,b);
   if(hi-lo<1)hi=lo+1; st.t0=lo;st.t1=hi;clampWin();render();}
@@ -546,6 +554,8 @@ function bind(){
   document.getElementById('tb-right').onclick=function(){panBy(span()*0.25);};
   document.getElementById('tb-clear').onclick=function(){st.A=null;st.B=null;render();};
   document.getElementById('tb-all').onclick=function(){st.hidden={};render();};
+  var srcBtn=document.getElementById('tb-src');
+  if(srcBtn)srcBtn.onclick=function(){gotoSource((visible()[0]||{}).name);};
   var f=document.getElementById('filter');
   f.oninput=function(){st.filter=f.value;render();};
   svg.addEventListener('wheel',function(ev){
@@ -593,6 +603,10 @@ function bind(){
     else if(ev.key==='ArrowRight')panBy(span()*0.1);
   });
   window.addEventListener('resize',function(){render();});
+  window.addEventListener('message',function(ev){
+    var d=ev.data;
+    if(d&&d.type==='svstudio:cursor'&&d.time!=null){st.A=Math.max(0,Math.min(END,Math.round(d.time)));render();}
+  });
 }
 bind();render();
 // Test/seatbelt hook (INTERFACES.md 12.3.1) — callable from CDP acceptance.
@@ -636,6 +650,7 @@ def render_html(trace: VcdTrace, title: str = "") -> str:
         '<button id="tb-right" class="ghost" title="右移">▶</button>'
         '<button id="tb-clear" class="ghost" title="清除游标">清游标</button>'
         '<button id="tb-all" class="ghost" title="展开全部信号">展开全部</button>'
+        '<button id="tb-src" class="ghost" title="双击信号名跳转到 RTL 源码 (Get Source)">⌗ 源码</button>'
         '<input id="filter" type="text" placeholder="过滤信号名…" />'
         '<span id="win"></span><span id="cursors"></span>'
         "</div>"
@@ -649,8 +664,8 @@ def render_html(trace: VcdTrace, title: str = "") -> str:
         '<div id="tip"></div>'
         "</div>"
         '<div id="hint">滚轮缩放（Shift+滚轮平移）· 拖拽平移 · Shift+拖拽框选放大 · '
-        '点击放游标 A / Shift+点击放游标 B · 点击信号名折叠 · 悬停信号名读值 · '
-        '双击/F 全览 · 离线渲染（timescale: ' + ts + '）</div>'
+        '点击放游标 A / Shift+点击放游标 B · 点击信号名折叠 · 双击信号名跳 RTL 源码 · 悬停信号名读值 · '
+        '双击波形/F 全览 · 离线渲染（timescale: ' + ts + '）</div>'
         "</div>"
         f'<script id="wave-data" type="application/json">{data}</script>'
         f"<noscript>{fallback}</noscript>"

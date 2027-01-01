@@ -182,6 +182,8 @@ class QuestaSimulatorAdapter(SimulatorAdapter):
         ]
         if test:
             cmd.append(f"+UVM_TESTNAME={test}")
+        for arg in (opts.get("run_args") or []):
+            cmd.append(str(arg))
         started = time.time()
         try:
             proc = subprocess.run(cmd, capture_output=True, text=True, timeout=600)

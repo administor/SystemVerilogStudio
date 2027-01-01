@@ -774,6 +774,11 @@ class VerilatorSimulatorAdapter(VerilatorRuntimeMixin, SimulatorAdapter):
         uvm_test = opts.get("uvm_test") or opts.get("test")
         if uvm_test:
             cmd.append("+UVM_TESTNAME=" + str(uvm_test))
+        # Verbatim runtime options from the project's run-options txt
+        # (plusargs, simulator switches). Appended after the adapter's own
+        # flags so explicit user options take effect last.
+        for arg in (opts.get("run_args") or []):
+            cmd.append(str(arg))
         started = time.time()
         try:
             proc = subprocess.run(

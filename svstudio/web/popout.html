@@ -103,6 +103,14 @@
           .catch(function () {});
       } catch (e) {}
     }
+    function busPost(path, body) {
+      try {
+        return fetch(path, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body), keepalive: true
+        }).catch(function () {});
+      } catch (e) {}
+    }
     function postEvent(type) {
       var payload = JSON.stringify({ type: type, pane: pane, token: token });
       try {
@@ -260,6 +268,15 @@
     window.addEventListener("message", function (e) {
       var d = e.data;
       if (!d || typeof d !== "object") return;
+      if (d.type === "svstudio:goto-source") {
+        // Waveform iframe inside a detached window: relay to the main IDE
+        // through the same-origin pane bus (native windows have no opener).
+        busPost("/api/pane/event", {
+          type: "svstudio:goto-source", pane: pane, token: token,
+          signal: d.signal, time: d.time
+        });
+        return;
+      }
       if (d.type === "svstudio:pane-data" && d.pane === pane) {
         render(d.data); gotData = true;
       } else if (d.type === "svstudio:pane-close") {

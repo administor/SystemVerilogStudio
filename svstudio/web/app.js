@@ -45,6 +45,14 @@ const State = {
   dirty: new Set(),  // paths with unsaved changes
   searchQuery: "",   // last "在项目中查找" query
   simTop: "",        // last used Verilator top module
+  compileOptions: "",   // free-form compile flags (txt), persisted in .svstudio
+  runOptions: "",       // free-form runtime flags/plusargs (txt), persisted in .svstudio
+  projectFile: "",      // associated .svstudio project file path (project-relative or absolute)
+  sourceLink: true,     // waveform double-click -> RTL source
+  debug: null,          // active GUI debug session summary
+  debugTime: 0,         // current debug cursor time
+  debugBreakpoints: [], // [{kind:'time'|'signal'|'severity'|'phase', ...}]
+  debugSignal: "",      // signal selected in waveform / hierarchy
   // Ask the toolchain to narrate its build (iverilog -v). Off by default —
   // a normal compile stays quiet; users chasing a build issue turn it on
   // from Run > 详细编译日志. Persisted so the choice survives a reload.
@@ -133,6 +141,9 @@ const MENUS = {
     { label: '静态检查 (Lint)', shortcut: 'Ctrl+Shift+L', action: 'runLint' },
     { label: '详细编译日志 (Verbose)', shortcut: 'Ctrl+Alt+L', action: 'toggleVerboseLog' },
     { sep: true },
+    { label: '编译选项…', shortcut: '', action: 'compileOptions' },
+    { label: '运行选项…', shortcut: '', action: 'runOptions' },
+    { sep: true },
     { label: '仿真配置...', shortcut: '', submenu: [
       { label: '仿真器选择', shortcut: '', action: 'runConfigSimulator' },
       { label: 'Filelist', shortcut: '', action: 'runConfigFilelist' },
@@ -160,7 +171,14 @@ const MENUS = {
     { label: '覆盖率报告', shortcut: '', action: 'openCoverage' },
   ],
   debug: [
+    { label: 'GUI 调试 (UVM)', shortcut: 'F9', action: 'debugStart' },
     { label: '波形调试', shortcut: 'Alt+W', action: 'debugWaveform' },
+    { sep: true },
+    { label: '单步 (下一事件)', shortcut: 'F10', action: 'debugStep' },
+    { label: '继续 (至断点)', shortcut: 'F8', action: 'debugContinue' },
+    { label: '完成', shortcut: 'Shift+F11', action: 'debugFinish' },
+    { label: '重启调试', shortcut: 'Ctrl+Shift+F5', action: 'debugRestart' },
+    { label: '在当前时刻添加断点', shortcut: 'F12', action: 'debugAddBreakpoint' },
   ],
   collaborate: [
     { label: 'Git', shortcut: '', submenu: [
@@ -414,6 +432,21 @@ async function openProject(root) {
     State.root = info.root;
     setStatus(t('已打开：{0}（{1} 个文件）', info.root, info.files), true);
     await loadTree();
+    // Restore compile/run options (and the associated project file) from the
+    // project's .svstudio descriptor if one exists, so normal app restarts
+    // keep the user's compile/run option txt.
+    State.projectFile = '';
+    State.compileOptions = '';
+    State.runOptions = '';
+    try {
+      const pf = await apiPost('/api/project_file', { path: basename(State.root) + '.svstudio' });
+      const pd = (pf && pf.data) || {};
+      if (pd.root) {
+        State.projectFile = pf.path;
+        State.compileOptions = pd.compileOptions || '';
+        State.runOptions = pd.runOptions || '';
+      }
+    } catch (_) {}
     await showEditor();
     // Background, non-blocking project analysis (metrics + recommendations).
     // Replaced the old `await refreshAnalysis()` which froze the UI on large
@@ -698,7 +731,7 @@ function switchView(view, fromUser = true) {
   if (fromUser) _viewTouchedByUser = true;
   State.activeView = view;
   $$("#activitybar .act").forEach((b) => b.classList.toggle("active", b.dataset.view === view));
-  const featureViews = { metrics: "view-metrics", recommend: "view-recommend", graph: "view-graph", chat: "view-chat", search: "view-search", waveform: "view-waveform", coverage: "view-coverage" };
+  const featureViews = { metrics: "view-metrics", recommend: "view-recommend", graph: "view-graph", chat: "view-chat", search: "view-search", waveform: "view-waveform", coverage: "view-coverage", debug: "view-debug" };
   if (featureViews[view]) {
     $("#editorArea").classList.add("hidden");
     $("#featureArea").classList.remove("hidden");
@@ -1849,6 +1882,14 @@ function handleMenuAction(action) {
     case 'gitPushPull': doGitPushPull(); break;
     case 'gitBranch': doGitBranch(); break;
     case 'debugWaveform': debugWaveform(); break;
+    case 'compileOptions': showOptionsDialog('compile'); break;
+    case 'runOptions': showOptionsDialog('run'); break;
+    case 'debugStart': startDebug(); break;
+    case 'debugStep': debugStep('next_event'); break;
+    case 'debugContinue': debugStep('continue'); break;
+    case 'debugFinish': debugStep('finish'); break;
+    case 'debugRestart': debugStep('restart'); break;
+    case 'debugAddBreakpoint': addDebugBreakpoint(); break;
     case 'runConfigSimulator': doConfigSimulator(); break;
     case 'runConfigFilelist': doConfigFilelist(); break;
     case 'runConfigParams': doConfigParams(); break;
@@ -2376,7 +2417,32 @@ function svstudioPayload() {
     savedAt: new Date().toISOString(),
     openFiles: Array.from(State.models.keys()),
     activeFile: State.activePath || '',
+    compileOptions: State.compileOptions || '',
+    runOptions: State.runOptions || '',
   };
+}
+
+// Persist the free-form compile/run options into the associated .svstudio
+// project file; if none exists yet create <rootname>.svstudio in the root.
+async function persistOptionsToProject() {
+  if (!State.root) return false;
+  try {
+    let path = State.projectFile;
+    if (!path) {
+      path = basename(State.root) + '.svstudio';
+      const rel = path;
+      await apiPut('/api/save', { path: rel, content: JSON.stringify(svstudioPayload(), null, 2) });
+      State.projectFile = rel;
+    } else {
+      await apiPut('/api/project_save_file', {
+        path, content: JSON.stringify(svstudioPayload(), null, 2)
+      });
+    }
+    return true;
+  } catch (e) {
+    setStatus('选项保存失败: ' + e.message, false);
+    return false;
+  }
 }
 
 async function doSaveProjectStudio() {
@@ -2387,8 +2453,8 @@ async function doSaveProjectStudio() {
   d.innerHTML = '<div class="palette-box" style="max-width:520px;padding:20px">'
     + '<h3 style="margin:0 0 12px;color:#fff;font-weight:400">保存项目 (.svstudio)</h3>'
     + '<label style="color:#bbb">文件名（保存在项目根目录）</label>'
-    + '<input id="spName" value="' + esc(basename(State.root)) + '.svstudio" style="width:100%;margin-top:6px;padding:6px;background:#1e1e1e;color:#fff;border:1px solid #444"/>'
-    + '<p style="color:#888;margin-top:8px;font-size:12px">保存根目录、打开的文件与活动标签页；缺少 .svstudio 后缀时会自动补上。</p>'
+    + '<input id="spName" value="' + esc(basename(State.projectFile || (basename(State.root) + '.svstudio'))) + '" style="width:100%;margin-top:6px;padding:6px;background:#1e1e1e;color:#fff;border:1px solid #444"/>'
+    + '<p style="color:#888;margin-top:8px;font-size:12px">保存根目录、打开的文件、活动标签页及编译/运行选项；缺少 .svstudio 后缀时会自动补上。</p>'
     + '<div style="margin-top:16px;text-align:right">'
     + '<button class="welcome-btn" id="spCancel" style="background:#333;margin-right:8px">取消</button>'
     + '<button class="welcome-btn" id="spOk">保存</button></div></div>';
@@ -2401,6 +2467,7 @@ async function doSaveProjectStudio() {
     if (!/\.svstudio$/i.test(name)) name += '.svstudio';
     try {
       await apiPut('/api/save', { path: name, content: JSON.stringify(svstudioPayload(), null, 2) });
+      State.projectFile = name;
       setStatus('项目已保存：' + name, true);
       d.remove();
     } catch (e) { setStatus('保存项目失败: ' + e.message, false); }
@@ -2440,6 +2507,10 @@ async function doOpenProjectFile() {
     if (data.activeFile) {
       try { await openFile(data.activeFile); } catch (_) {}
     }
+    State.projectFile = data.path || path;
+    State.compileOptions = data.compileOptions || '';
+    State.runOptions = data.runOptions || '';
+    if (State.compileOptions || State.runOptions) setStatus(t('编译 / 运行选项已恢复'), true);
     showEditor();
     setStatus(t('已打开项目：{0}', data.name || basename(data.root)), true);
   } catch (e) {
@@ -2500,7 +2571,12 @@ function buildRunOpts(top) {
   const opts = { verbose: State.verboseLog };
   // Never send an empty top: the backend merges under project sim_params.top.
   if (top) opts.top = top;
+  if (State.compileOptions) opts.compile_options = State.compileOptions;
+  if (State.runOptions) opts.run_options = State.runOptions;
   return opts;
+}
+function optionPayload() {
+  return { compile_options: State.compileOptions, run_options: State.runOptions };
 }
 async function refreshAfterSimulate(data) {
   const payload = data && data.data ? data.data : {};
@@ -2517,7 +2593,7 @@ async function doRunCompile() {
   if (top === null) return;
   setStatus('编译中...');
   try {
-    const data = await apiPost('/api/compile', { opts: buildRunOpts(top) });
+    const data = await apiPost('/api/compile', { opts: buildRunOpts(top), ...optionPayload() });
     renderSimResult('compile', data);
     setStatus(data.ok ? '编译成功' : (t('编译失败：') + (data.error || '')), data.ok);
   } catch (e) {
@@ -2531,7 +2607,7 @@ async function doRunSimulate() {
   if (top === null) return;
   setStatus('仿真中...');
   try {
-    const data = await apiPost('/api/simulate', { opts: buildRunOpts(top) });
+    const data = await apiPost('/api/simulate', { opts: buildRunOpts(top), ...optionPayload() });
     renderSimResult('simulate', data);
     if (data.ok) {
       setStatus('仿真完成');
@@ -2560,14 +2636,14 @@ async function doRunAll() {
   if (top === null) return;
   setStatus('编译中...');
   try {
-    const cdata = await apiPost('/api/compile', { opts: buildRunOpts(top) });
+    const cdata = await apiPost('/api/compile', { opts: buildRunOpts(top), ...optionPayload() });
     renderSimResult('compile', cdata);
     if (!cdata.ok) {
       setStatus(t('编译失败，已中止运行：') + (cdata.error || ''), false);
       return;
     }
     setStatus('编译成功，开始仿真...');
-    const sdata = await apiPost('/api/simulate', { opts: buildRunOpts(top) });
+    const sdata = await apiPost('/api/simulate', { opts: buildRunOpts(top), ...optionPayload() });
     renderSimResult('simulate', sdata);
     if (sdata.ok) {
       setStatus('运行完成');
@@ -3513,3 +3589,296 @@ async function showAboutDialog() {
     t('输出件可直接交付 BES（后端实现系统）\n\n') +
     t('版权所有 © 2026 Simon · 免费非商用 · 商用需授权'));
 }
+
+/* ================= Verdi-style quick toolbar + GUI Debug =================
+ * Toolbar below the menu bar gives one-click Compile / Run / Debug / Wave
+ * actions plus compile & run option txt editors. The GUI Debug workbench
+ * drives /api/debug/* (real VCD + UVM trace data, deterministic stepping)
+ * and /api/waveform/source for waveform-double-click -> RTL source linkage.
+ * ====================================================================== */
+function setDebugControls(on) {
+  $$('#verdiToolbar .dbg-only').forEach(b => { b.disabled = !on; });
+  const info = $("#tbDebugInfo");
+  if (info) info.textContent = on ? ('t=' + State.debugTime) : '';
+}
+
+function showOptionsDialog(which) {
+  const old = document.getElementById('menuDialog');
+  if (old) old.remove();
+  const d = document.createElement('div');
+  d.id = 'menuDialog'; d.className = 'modal menu-dialog';
+  const ta = (id, label, val, active) =>
+    '<div style="margin-bottom:12px"><label style="display:block;color:#ccc;margin-bottom:4px;font-size:12px">' +
+    t(label) + (active ? ' ●' : '') + '</label>' +
+    '<textarea id="' + id + '" spellcheck="false" style="width:100%;height:110px;resize:vertical;' +
+    'box-sizing:border-box;padding:8px;background:#1e1e1e;color:#d4d4d4;border:1px solid ' +
+    (active ? '#007acc' : '#444') + ';font:12px monospace">' + esc(val) + '</textarea></div>';
+  d.innerHTML = '<div class="palette-box" style="max-width:640px;padding:18px">' +
+    '<h3 style="margin:0 0 8px;color:#fff;font-weight:400">' +
+    t(which === 'run' ? '运行选项' : '编译选项') + '</h3>' +
+    '<p style="color:#888;margin:0 0 14px;font-size:12px">' +
+    t('每行一个选项；可用 # 注释，支持引号。选项会保存到当前 .svstudio 项目文件中。') + '</p>' +
+    ta('optCompile', '编译选项', State.compileOptions, which !== 'run') +
+    ta('optRun', '运行选项', State.runOptions, which === 'run') +
+    '<div style="text-align:right">' +
+    '<button id="optCancel" class="welcome-btn" style="background:#333;margin-right:8px">' + t('取消') + '</button>' +
+    '<button id="optSave" class="welcome-btn">' + t('保存到项目文件') + '</button></div></div>';
+  document.body.appendChild(d);
+  const c = d.querySelector('#optCompile'), r = d.querySelector('#optRun');
+  (which === 'run' ? r : c).focus();
+  d.querySelector('#optCancel').onclick = () => d.remove();
+  d.onclick = (e) => { if (e.target === d) d.remove(); };
+  d.querySelector('#optSave').onclick = async () => {
+    State.compileOptions = c.value.trim();
+    State.runOptions = r.value.trim();
+    const ok = await persistOptionsToProject();
+    if (ok) setStatus(t('选项已保存到项目文件'), true);
+    d.remove();
+  };
+}
+
+function wireToolbar() {
+  const bind = (id, fn) => { const el = $(id); if (el) el.onclick = fn; };
+  bind('#tbCompile', () => doRunCompile());
+  bind('#tbSimulate', () => doRunSimulate());
+  bind('#tbDebug', () => startDebug());
+  bind('#tbWave', () => switchView('waveform', false));
+  bind('#tbStop', () => doRunStop());
+  bind('#tbCompileOpts', () => showOptionsDialog('compile'));
+  bind('#tbRunOpts', () => showOptionsDialog('run'));
+  bind('#tbRestart', () => debugStep('restart'));
+  bind('#tbStep', () => debugStep('next_event'));
+  bind('#tbContinue', () => debugStep('continue'));
+  bind('#tbFinish', () => debugStep('finish'));
+  const link = $('#tbSourceLink');
+  if (link) link.onclick = () => {
+    State.sourceLink = !State.sourceLink;
+    link.classList.toggle('active', State.sourceLink);
+    setStatus(State.sourceLink ? t('双击波形信号名跳转到 RTL 源码') : 'Get Source: off');
+  };
+  setDebugControls(false);
+}
+
+function wireDebugView() {
+  bindDebug('#debugStart', () => startDebug());
+  bindDebug('#debugStep', () => debugStep('next_event'));
+  bindDebug('#debugContinue', () => debugStep('continue'));
+  bindDebug('#debugFinish', () => debugStep('finish'));
+  bindDebug('#debugAddBp', () => addDebugBreakpoint());
+}
+function bindDebug(sel, fn) { const el = $(sel); if (el) el.onclick = fn; }
+
+// Waveform double-click (inline frame OR detached popout window) -> RTL source
+async function gotoSource(signal, time) {
+  if (!State.sourceLink || !signal) return;
+  try {
+    const r = await apiGet('/api/waveform/source?signal=' + encodeURIComponent(signal));
+    if (!r || !r.file) throw new Error(r && r.error ? r.error : 'not found');
+    State.debugSignal = signal;
+    await openFile(r.file);
+    if (_ed && r.line) {
+      _ed.revealLineInCenter(r.line);
+      _ed.setPosition({ lineNumber: r.line, column: 1 });
+      _ed.focus();
+    }
+    showDebugSource(r.file, r.line, signal);
+    if (time != null) syncWaveformCursor(time);
+    setStatus(t('已跳转源码：') + r.file + ':' + r.line, true);
+  } catch (e) {
+    setStatus(t('未找到信号对应的源码：') + signal, false);
+  }
+}
+function syncWaveformCursor(time) {
+  try {
+    const fr = $('#waveformFrame');
+    if (fr && fr.contentWindow) {
+      fr.contentWindow.postMessage({ type: 'svstudio:cursor', time }, '*');
+    }
+  } catch (_) {}
+}
+
+async function showDebugSource(file, line, signal) {
+  const box = $('#debugSource');
+  if (!box || !file) return;
+  try {
+    const data = await apiGet('/api/file?path=' + encodeURIComponent(file));
+    const lines = String(data.content || '').split('\n');
+    const target = Math.max(1, Math.min(lines.length, Number(line) || 1));
+    const from = Math.max(1, target - 12), to = Math.min(lines.length, target + 18);
+    let html = '<div style="color:#4ec9b0;margin-bottom:4px">' + esc(file) +
+      (signal ? ' · ' + esc(signal) : '') + '</div>';
+    for (let i = from; i <= to; i++) {
+      html += '<div class="ds-line' + (i === target ? ' hit' : '') +
+        '" data-line="' + i + '" data-file="' + esc(file) + '">' +
+        '<span class="ds-num">' + i + '</span><span class="ds-code">' +
+        esc(lines[i - 1]) + '</span></div>';
+    }
+    box.innerHTML = html;
+    $$('.ds-line', box).forEach(el => {
+      el.onclick = () => addDebugBreakpoint({
+        kind: 'line', file: el.dataset.file, line: Number(el.dataset.line)
+      });
+    });
+  } catch (_) { box.textContent = '无法读取源码：' + file; }
+}
+
+function renderDebugTree() {
+  const box = $('#debugTree');
+  if (!box) return;
+  const d = State.debug;
+  const hier = (d && d.summary && d.summary.hierarchy) || [];
+  const walk = (nodes, depth) => {
+    let html = '';
+    (nodes || []).forEach(n => {
+      const src = n.file ? (' · ' + esc(n.file) + ':' + n.line) : '';
+      html += '<div class="dt-node" data-sig="' + esc(n.path) + '" style="padding-left:' +
+        (4 + depth * 12) + 'px"><span class="codicon codicon-symbol-namespace"></span> ' +
+        esc(n.name) + (n.module ? ' <span class="dt-mod">(' + esc(n.module) + ')</span>' : '') + src + '</div>';
+      (n.signals || []).forEach(sig => {
+        html += '<div class="dt-node dt-sig" data-sig="' + esc(sig) + '" style="padding-left:' +
+          (16 + (depth + 1) * 12) + 'px"><span class="codicon codicon-symbol-variable"></span> ' +
+          esc(sig.split('.').pop()) + '</div>';
+      });
+      html += walk(n.children, depth + 1);
+    });
+    return html;
+  };
+  box.innerHTML = walk(hier, 0) || '<div style="color:#858585">无层次信息</div>';
+  $$('.dt-node', box).forEach(el => {
+    el.onclick = () => {
+      $$('.dt-node', box).forEach(x => x.classList.remove('active'));
+      el.classList.add('active');
+      gotoSource(el.dataset.sig, State.debugTime);
+    };
+  });
+}
+
+function renderDebugUvm(uvm) {
+  const box = $('#debugUvm');
+  if (!box) return;
+  uvm = uvm || {};
+  const rows = [];
+  (uvm.phases || []).slice(-12).forEach(p =>
+    rows.push('<div class="du-row du-phase">@' + p.time + ' ' + esc(p.text.slice(0, 160)) + '</div>'));
+  (uvm.config || []).slice(-8).forEach(c =>
+    rows.push('<div class="du-row">@' + c.time + ' ' + esc(c.text.slice(0, 160)) + '</div>'));
+  (uvm.messages || []).slice(-30).forEach(m =>
+    rows.push('<div class="du-row sev-' + esc(m.severity) + '">@' + m.time + ' ' +
+      esc(m.severity) + ' ' + esc((m.component || '') + ' ' + m.text.slice(0, 140)) + '</div>'));
+  box.innerHTML = rows.join('') || '<div style="color:#858585">无 UVM 跟踪信息（可检查 +UVM_PHASE_TRACE）</div>';
+}
+
+function renderDebugBreakpoints() {
+  const box = $('#debugBreakpoints');
+  if (!box) return;
+  const bps = State.debugBreakpoints;
+  box.innerHTML = bps.length
+    ? bps.map((b, i) => '<div class="bp-row" data-i="' + i + '">' +
+        esc(b.kind) + ': ' + esc(b.time != null ? b.time :
+          (b.signal ? b.signal + '==' + b.value : (b.severity || b.phase || b.file + ':' + b.line))) +
+        '</div>').join('')
+    : '<div style="color:#858585">在工具栏点断点按钮添加时间断点</div>';
+  $$('.bp-row', box).forEach(el => {
+    el.onclick = async () => {
+      State.debugBreakpoints.splice(Number(el.dataset.i), 1);
+      try { await apiPost('/api/debug/breakpoints', { breakpoints: State.debugBreakpoints }); } catch (_) {}
+      renderDebugBreakpoints();
+    };
+  });
+}
+
+function renderDebugState(st, logText) {
+  State.debugTime = st.time;
+  const tEl = $('#debugTime'), info = $('#tbDebugInfo');
+  if (tEl) tEl.textContent = st.time;
+  if (info) info.textContent = 't=' + st.time + ' / ' + st.end_time;
+  const sigBox = $('#debugSignals');
+  if (sigBox) {
+    const entries = Object.entries(st.signals || {}).slice(0, 160);
+    sigBox.innerHTML = entries.map(([k, v]) =>
+      '<div class="debug-kv" data-sig="' + esc(k) + '"><span class="k">' + esc(k) +
+      '</span><span class="v">' + esc(v) + '</span></div>').join('') ||
+      '<div style="color:#858585">无信号值</div>';
+    $$('.debug-kv', sigBox).forEach(el => {
+      el.onclick = () => gotoSource(el.dataset.sig, st.time);
+    });
+  }
+  const con = $('#debugConsole');
+  if (con && logText != null) con.textContent = logText.slice(-30000);
+  if (st.messages && st.messages.length) {
+    renderDebugUvm({ messages: st.messages.slice(-30) });
+  }
+  syncWaveformCursor(st.time);
+  if (st.hits && st.hits.length) {
+    setStatus(t('断点已命中：') + 't=' + st.time, true);
+  }
+}
+
+async function startDebug() {
+  if (!State.root) { setStatus('请先打开一个项目', false); return; }
+  const top = await resolveRunTop();
+  if (top === null) return;
+  setStatus('启动 GUI 调试（UVM 跟踪）…');
+  try {
+    const r = await apiPost('/api/debug/start', {
+      opts: buildRunOpts(top), ...optionPayload()
+    });
+    if (!r || !r.ok) {
+      setStatus(t('调试启动失败：') + ((r && r.error) || 'unknown'), false);
+      return;
+    }
+    State.debug = r;
+    State.debugTime = 0;
+    State.debugBreakpoints = [];
+    switchView('debug', false);
+    const sum = r.summary || {}, uvm = sum.uvm || {};
+    const sEl = $('#debugSummary');
+    if (sEl) sEl.textContent = (uvm.test ? 'UVM: ' + uvm.test + ' · ' : '') +
+      (sum.signal_count || 0) + ' signals · ' + (sum.events || 0) + ' events · ' +
+      (uvm.errors || 0) + ' errors';
+    renderDebugTree();
+    renderDebugUvm(uvm);
+    renderDebugBreakpoints();
+    renderDebugState(r.state, r.log || '');
+    setDebugControls(true);
+    if (r.waveform) openWaveformInline(r.waveform);
+    setStatus(t('已启动 GUI 调试（UVM 跟踪）'), true);
+  } catch (e) {
+    setStatus(t('调试启动失败：') + e.message, false);
+  }
+}
+
+async function debugStep(action, target) {
+  if (!State.debug) { await startDebug(); return; }
+  try {
+    const q = '?action=' + encodeURIComponent(action) +
+      '&time=' + encodeURIComponent(State.debugTime) +
+      (target != null ? '&target=' + encodeURIComponent(target) : '');
+    const st = await apiGet('/api/debug/state' + q);
+    renderDebugState(st, null);
+  } catch (e) { setStatus('单步失败：' + e.message, false); }
+}
+
+async function addDebugBreakpoint(bp) {
+  if (!State.debug) { setStatus('请先启动 GUI 调试', false); return; }
+  bp = bp || { kind: 'time', time: State.debugTime };
+  if (!State.debugBreakpoints.some(b => JSON.stringify(b) === JSON.stringify(bp))) {
+    State.debugBreakpoints.push(bp);
+  }
+  try {
+    await apiPost('/api/debug/breakpoints', { breakpoints: State.debugBreakpoints });
+    renderDebugBreakpoints();
+    setStatus('已添加断点 t=' + (bp.time != null ? bp.time : bp.line), true);
+  } catch (e) { setStatus('断点保存失败：' + e.message, false); }
+}
+
+// Waveform iframe -> main IDE: double-click on a signal name.
+window.addEventListener('message', function (e) {
+  const d = e.data;
+  if (!d || typeof d !== 'object') return;
+  if (d.type === 'svstudio:goto-source') gotoSource(d.signal, d.time);
+  else if (d.type === 'svstudio:debug-cursor') debugStep('run_to', d.time);
+});
+
+wireToolbar();
+wireDebugView();

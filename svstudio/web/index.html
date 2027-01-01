@@ -20,6 +20,7 @@
   <link rel="stylesheet" href="styles.css" />
   <link rel="stylesheet" href="dock.css" />
   <link rel="stylesheet" href="theme.css" />
+  <link rel="stylesheet" href="debug.css" />
   <script>
     self.MonacoEnvironment = {
       getWorkerUrl: function () {
@@ -75,6 +76,30 @@
   </nav>
   <div id="menuDropdowns" class="menu-dropdowns"></div>
 
+  <!-- Verdi-style quick buttons directly below the menu bar. Flat Dark+ chrome,
+       wired in app.js wireToolbar(); step controls activate once a debug
+       session is loaded. -->
+  <div id="verdiToolbar" class="verdi-toolbar" role="toolbar"
+       data-i18n-aria-label="tb.aria" aria-label="Quick Actions">
+    <button class="tb-btn" id="tbCompile" type="button" data-i18n-title="tb.compile" title="Compile"><span class="codicon codicon-beaker"></span> <span data-i18n="tb.compile">Compile</span></button>
+    <button class="tb-btn" id="tbSimulate" type="button" data-i18n-title="tb.simulate" title="Run"><span class="codicon codicon-play"></span> <span data-i18n="tb.simulate">Run</span></button>
+    <button class="tb-btn accent" id="tbDebug" type="button" data-i18n-title="tb.debug" title="GUI Debug (Verdi-style, UVM)"><span class="codicon codicon-debug-alt"></span> <span data-i18n="tb.debug">Debug</span></button>
+    <button class="tb-btn" id="tbWave" type="button" data-i18n-title="tb.wave" title="Waveform"><span class="codicon codicon-pulse"></span> <span data-i18n="tb.wave">Wave</span></button>
+    <button class="tb-btn" id="tbStop" type="button" data-i18n-title="tb.stop" title="Stop"><span class="codicon codicon-debug-stop"></span></button>
+    <span class="tb-sep"></span>
+    <button class="tb-btn ghost" id="tbCompileOpts" type="button" data-i18n-title="tb.compileOpts" title="Compile options (txt)"><span class="codicon codicon-settings"></span> <span data-i18n="tb.compileOpts">Compile Options</span></button>
+    <button class="tb-btn ghost" id="tbRunOpts" type="button" data-i18n-title="tb.runOpts" title="Run options (txt)"><span class="codicon codicon-settings-gear"></span> <span data-i18n="tb.runOpts">Run Options</span></button>
+    <span class="tb-sep"></span>
+    <button class="tb-btn ghost dbg-only" id="tbRestart" type="button" data-i18n-title="tb.restart" title="Restart debug"><span class="codicon codicon-refresh"></span></button>
+    <button class="tb-btn ghost dbg-only" id="tbStep" type="button" data-i18n-title="tb.step" title="Step to next event"><span class="codicon codicon-debug-step-over"></span> <span data-i18n="tb.step">Step</span></button>
+    <button class="tb-btn ghost dbg-only" id="tbContinue" type="button" data-i18n-title="tb.continue" title="Continue to next breakpoint"><span class="codicon codicon-debug-continue"></span> <span data-i18n="tb.continue">Continue</span></button>
+    <button class="tb-btn ghost dbg-only" id="tbFinish" type="button" data-i18n-title="tb.finish" title="Finish simulation"><span class="codicon codicon-debug-step-out"></span></button>
+    <span class="tb-sep"></span>
+    <button class="tb-btn ghost active" id="tbSourceLink" type="button" data-i18n-title="tb.sourceLink" title="Waveform double-click jumps to RTL source"><span class="codicon codicon-link"></span> <span data-i18n="tb.sourceLink">Get Source</span></button>
+    <span class="tb-spacer"></span>
+    <span id="tbDebugInfo" class="tb-debug-info"></span>
+  </div>
+
   <!-- Hidden file inputs -->
   <input type="file" id="hiddenFileInput" accept=".sv,.svh,.v,.vhd" style="display:none">
   <!-- NOTE: no <input webkitdirectory> for folder picking — browsers/WebView2
@@ -92,6 +117,7 @@
         <button class="act" data-view="recommend" data-i18n-title="act.recommend" title="Refactoring recommendations"><span class="codicon codicon-lightbulb"></span></button>
         <button class="act" data-view="search" data-i18n-title="act.search" title="Find in project (Ctrl+Shift+F)"><span class="codicon codicon-search"></span></button>
         <button class="act" data-view="waveform" data-i18n-title="act.waveform" title="Simulation wave & log (Verdi-style -ssf)"><span class="codicon codicon-pulse"></span></button>
+        <button class="act" data-view="debug" data-i18n-title="act.debug" title="GUI Debug (Verdi-style, UVM)"><span class="codicon codicon-debug-alt"></span></button>
         <button class="act" data-view="coverage" data-i18n-title="act.coverage" title="Verification coverage report"><span class="codicon codicon-graph-line"></span></button>
       </div>
       <div class="activity bottom">
@@ -217,6 +243,40 @@
             </div>
             <div class="view-sub" id="coverageInfo"></div>
             <div class="view-body coverage-body" id="coverageBody"></div>
+          </div>
+          <div class="feature-view hidden" id="view-debug" data-pane="debug" data-pane-title="GUI Debug" data-pane-kind="debug">
+            <div class="view-header"><span class="codicon codicon-debug-alt"></span> <span data-i18n="debug.title">GUI Debug (Verdi-style / UVM)</span>
+              <span class="view-sub" id="debugSummary"></span>
+              <span class="header-actions">
+                <button id="debugStart" class="codicon-btn" data-i18n-title="debug.start" title="Compile + run with UVM trace"><span class="codicon codicon-play"></span> <span data-i18n="debug.start">Start Debug</span></button>
+                <button id="debugStep" class="codicon-btn" data-i18n-title="tb.step" title="Step to next event"><span class="codicon codicon-debug-step-over"></span></button>
+                <button id="debugContinue" class="codicon-btn" data-i18n-title="tb.continue" title="Continue to breakpoint"><span class="codicon codicon-debug-continue"></span></button>
+                <button id="debugFinish" class="codicon-btn" data-i18n-title="tb.finish" title="Finish"><span class="codicon codicon-debug-step-out"></span></button>
+                <button id="debugAddBp" class="codicon-btn" data-i18n-title="debug.addBp" title="Add breakpoint at current time"><span class="codicon codicon-circle-filled"></span> <span data-i18n="debug.addBp">Breakpoint</span></button>
+              </span>
+            </div>
+            <div class="debug-body">
+              <div class="debug-col debug-hier">
+                <div class="debug-col-title" data-i18n="debug.hierarchy">Hierarchy / UVM</div>
+                <div id="debugTree" class="debug-tree"></div>
+              </div>
+              <div class="debug-col debug-src">
+                <div class="debug-col-title" data-i18n="debug.source">RTL Source</div>
+                <div id="debugSource" class="debug-source"><pre data-i18n="debug.empty">Start debug or double-click a waveform signal to jump to RTL source.</pre></div>
+              </div>
+              <div class="debug-col debug-insp">
+                <div class="debug-col-title" data-i18n="debug.signals">Signals @ Cursor</div>
+                <div id="debugSignals" class="debug-signals"></div>
+                <div class="debug-col-title" data-i18n="debug.uvm">UVM Debug</div>
+                <div id="debugUvm" class="debug-uvm"></div>
+                <div class="debug-col-title" data-i18n="debug.breakpoints">Breakpoints</div>
+                <div id="debugBreakpoints" class="debug-bps"></div>
+              </div>
+            </div>
+            <div class="debug-console">
+              <div class="debug-col-title"><span data-i18n="debug.console">Debug Console</span> · t=<span id="debugTime">0</span></div>
+              <pre id="debugConsole" class="debug-console-text" data-no-i18n></pre>
+            </div>
           </div>
           <div class="feature-view hidden" id="view-waveform">
             <div class="view-header"><span class="codicon codicon-pulse"></span> <span data-i18n="wave.title">Simulation Waveform &amp; Log</span>

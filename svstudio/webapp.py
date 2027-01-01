@@ -48,6 +48,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Dict, Optional, Tuple
 from urllib.parse import urlparse, parse_qs
 
+from . import debug as svdebug
 from . import pane_bus
 from .analysis import analyze_project, summarize
 from .engine import SVEngine
@@ -359,6 +360,22 @@ def _merge_sim_opts(cfg, opts):
     merged = dict((cfg.sim_params if cfg and cfg.sim_params else {}))
     merged.update(opts or {})
     return merged
+
+
+def _apply_free_options(data, opts):
+    """Merge free-form compile_options / run_options txt into adapter opts."""
+    data = data or {}
+    compile_options = data.get("compile_options")
+    if compile_options:
+        defines, extra = svdebug.compile_option_args(
+            svdebug.split_options(compile_options))
+        opts["verilator_defines"] = list(opts.get("verilator_defines") or []) + defines
+        opts["verilator_extra_args"] = list(opts.get("verilator_extra_args") or []) + extra
+    run_options = data.get("run_options")
+    if run_options:
+        opts["run_args"] = list(opts.get("run_args") or []) + svdebug.run_option_args(
+            svdebug.split_options(run_options))
+    return opts
 
 
 # --- Git helpers (used by /api/git/diff) ----------------------------------
@@ -737,6 +754,125 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as e:  # noqa: BLE001 - surface render failures to client
             return (500, {"error": "failed to render waveform: %s" % e})
 
+    def _r_get_waveform_source(self, qs):
+        """Resolve a double-clicked VCD signal to its RTL source file:line."""
+        root = STATE.get("root") or ""
+        if not root:
+            return (400, {"error": "project not opened"})
+        signal = qs.get("signal", [""])[0]
+        idx = svdebug.index_sources(root)
+        hit = svdebug.resolve_signal_source(root, signal, idx)
+        if not hit:
+            return (404, {"error": "source not found for: " + signal})
+        return (200, {"ok": True, "signal": signal, **hit})
+
+    def _r_get_debug_state(self, qs):
+        """Time-stepping / breakpoint state of the current debug session."""
+        sess = STATE.get("debug")
+        if not sess:
+            return (400, {"error": "no active debug session"})
+        dbg = sess["state"]
+        return (200, dbg.step(
+            qs.get("action", ["next_event"])[0],
+            int(qs.get("time", ["0"])[0] or 0),
+            sess["breakpoints"],
+            target=int(qs["target"][0]) if qs.get("target") else None,
+        ))
+
+    def _r_post_debug_breakpoints(self, data):
+        sess = STATE.get("debug")
+        if not sess:
+            return (400, {"error": "no active debug session"})
+        bps = (data or {}).get("breakpoints") or []
+        if not isinstance(bps, list):
+            return (400, {"error": "breakpoints must be a list"})
+        sess["breakpoints"] = [b for b in bps if isinstance(b, dict)]
+        return (200, {"ok": True, "count": len(sess["breakpoints"]),
+                      "state": sess["state"].state_at(0, sess["breakpoints"])})
+
+    def _r_post_debug_start(self, data):
+        """Compile + run with debug/UVM trace flags and build the debug DB."""
+        cfg = STATE.get("config")
+        root = STATE.get("root") or ""
+        if not root:
+            return (400, {"error": "project not opened"})
+        data = data or {}
+        # debug_compile_opts / debug_run_opts own the free-form txt translation
+        # here; do NOT pre-merge via _apply_free_options or flags duplicate.
+        opts = _merge_sim_opts(cfg, data.get("opts") or {})
+        opts.setdefault("project_root", root)
+        cwd = opts.get("cwd")
+        if not cwd:
+            opts["cwd"] = root
+        elif not os.path.isabs(cwd):
+            opts["cwd"] = norm_path(os.path.join(root, cwd))
+        files = _resolve_files(cfg)
+        suite = _suite()
+        c_opts = svdebug.debug_compile_opts(opts, data.get("compile_options"))
+        cres = suite.compile(files, c_opts)
+        if not cres.ok:
+            return (200, {"ok": False, "stage": "compile",
+                          "error": getattr(cres, "stderr", "") or getattr(cres, "stdout", ""),
+                          "compile": _toolresult(cres)})
+        r_opts = svdebug.debug_run_opts(opts, data.get("run_options"))
+        rres = suite.simulate(files, r_opts)
+        log_text = ((getattr(rres, "stdout", "") or "")
+                    + "\n" + (getattr(rres, "stderr", "") or ""))
+        log_rel = _persist_sim_log(root, rres, r_opts)
+        log_file = ""
+        if log_rel:
+            full = os.path.join(root, log_rel)
+            if os.path.isfile(full):
+                try:
+                    with open(full, "r", encoding="utf-8", errors="replace") as fh:
+                        log_text = fh.read()
+                except OSError:
+                    pass
+                log_file = full
+        wave = (getattr(rres, "data", None) or {}).get("waveform") or ""
+        if not wave:
+            for st in reversed((getattr(rres, "data", None) or {}).get("stages") or []):
+                if st.get("waveform"):
+                    wave = st["waveform"]
+                    break
+        if wave and not os.path.isabs(wave):
+            wave = norm_path(os.path.join(root, wave))
+        if not wave or not os.path.isfile(wave):
+            found = self._scan_ext(root, ".vcd")
+            if found:
+                def _mt(rel):
+                    try:
+                        return os.path.getmtime(os.path.join(root, rel))
+                    except OSError:
+                        return 0.0
+                found.sort(key=lambda rel: -_mt(rel))
+                wave = norm_path(os.path.join(root, found[0]))
+        trace = parse_vcd("")
+        if wave and os.path.isfile(wave):
+            try:
+                with open(wave, "r", encoding="utf-8", errors="replace") as fh:
+                    trace = parse_vcd(fh.read())
+            except Exception:
+                trace = parse_vcd("")
+        uvm = svdebug.parse_uvm_log(log_text)
+        dbg = svdebug.DebugState(trace, uvm, svdebug.index_sources(root), root)
+        STATE["debug"] = {"state": dbg, "breakpoints": [],
+                          "waveform": wave, "log_file": log_file}
+        wave_rel = (os.path.relpath(wave, root).replace("\\", "/")
+                    if wave and os.path.isabs(wave) and root else wave)
+        return (200, {
+            "ok": rres.ok,
+            "stage": "simulate",
+            "waveform": wave_rel,
+            "log_file": log_rel,
+            "log": log_text[-40000:],
+            "compile_cmd": (getattr(cres, "data", None) or {}).get("command", ""),
+            "sim_cmd": (getattr(rres, "data", None) or {}).get("command", ""),
+            "summary": dbg.summary(),
+            "state": dbg.state_at(0),
+            "error": getattr(rres, "stderr", "") if not rres.ok else "",
+        })
+
     def _r_get_waveform_list(self, qs):
         root = STATE.get("root") or ""
         if not root:
@@ -1020,6 +1156,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _r_post_open(self, data):
         try:
+            STATE["debug"] = None
             info = load_project(data["root"])
             return (200, info)
         except Exception as e:
@@ -1186,7 +1323,7 @@ class Handler(BaseHTTPRequestHandler):
     def _r_post_compile(self, data):
         cfg = STATE.get("config")
         files = _resolve_files(cfg)
-        opts = _merge_sim_opts(cfg, data.get("opts") or {})
+        opts = _apply_free_options(data, _merge_sim_opts(cfg, data.get("opts") or {}))
         # Expose the project root so adapters that drive a project-native flow
         # (e.g. the Makefile runner) know where the Makefile lives.
         opts.setdefault("project_root", STATE.get("root") or "")
@@ -1198,7 +1335,7 @@ class Handler(BaseHTTPRequestHandler):
         cfg = STATE.get("config")
         root = STATE.get("root") or ""
         files = _resolve_files(cfg)
-        opts = _merge_sim_opts(cfg, data.get("opts") or {})
+        opts = _apply_free_options(data, _merge_sim_opts(cfg, data.get("opts") or {}))
         opts.setdefault("project_root", root)
         # Run the simulator from the project root by default: testbenches
         # commonly write $dumpfile("sim/logs/...") relative to the CWD. A
@@ -1503,6 +1640,30 @@ class Handler(BaseHTTPRequestHandler):
         return (200, {"ok": True, "path": full, "data": payload})
 
     # ---- built-in PUT route handlers (return (status, body[, ctype])) ----
+    def _r_put_project_save_file(self, data):
+        """Write a .svstudio project file (may live outside the project root)."""
+        import json as _json
+
+        raw = str((data or {}).get("path") or "").strip()
+        if not raw.lower().endswith(".svstudio"):
+            return (400, {"error": "not a .svstudio project file"})
+        if os.path.isabs(raw):
+            full = norm_path(os.path.abspath(raw))
+        elif STATE.get("root"):
+            full = norm_path(os.path.abspath(os.path.join(STATE["root"], raw)))
+        else:
+            return (400, {"error": "no project open and path is not absolute"})
+        try:
+            payload = _json.loads(data.get("content") or "{}")
+            if not isinstance(payload, dict):
+                return (400, {"error": "project content must be a JSON object"})
+            os.makedirs(os.path.dirname(full), exist_ok=True)
+            with open(full, "w", encoding="utf-8") as fh:
+                _json.dump(payload, fh, ensure_ascii=False, indent=2)
+            return (200, {"ok": True, "path": full})
+        except Exception as e:
+            return (500, {"error": str(e)})
+
     def _r_put_save(self, data):
         root = STATE.get("root")
         if not root:
@@ -1590,6 +1751,8 @@ _GET_ROUTES = {
     "/api/regress_status": ("root", "_r_get_regress_status"),
     "/api/search": ("root", "_r_get_search"),
     "/api/waveform/view": ("root", "_r_get_waveform_view"),
+    "/api/waveform/source": ("root", "_r_get_waveform_source"),
+    "/api/debug/state": ("root", "_r_get_debug_state"),
     "/api/waveform/list": ("root", "_r_get_waveform_list"),
     "/api/logs/list": ("root", "_r_get_logs_list"),
     "/api/logs/read": ("root", "_r_get_logs_read"),
@@ -1625,6 +1788,8 @@ _POST_ROUTES = {
     "/api/undo": ("project", "_r_post_undo"),
     "/api/project_save": ("project", "_r_post_project_save"),
     "/api/project_file": (None, "_r_post_project_file"),
+    "/api/debug/start": (None, "_r_post_debug_start"),
+    "/api/debug/breakpoints": (None, "_r_post_debug_breakpoints"),
     "/api/sync_snapshot": ("root", "_r_post_sync_snapshot"),
     "/api/pane/snapshot": (None, "_r_post_pane_snapshot"),
     "/api/pane/event": (None, "_r_post_pane_event"),
@@ -1633,6 +1798,7 @@ _POST_ROUTES = {
 
 _PUT_ROUTES = {
     "/api/save": ("root", "_r_put_save"),
+    "/api/project_save_file": ("root", "_r_put_project_save_file"),
 }
 
 

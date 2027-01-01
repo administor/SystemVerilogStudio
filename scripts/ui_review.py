@@ -227,6 +227,32 @@ def capture_states(page, base: str, review_dir: Path = REVIEW_DIR) -> list[str]:
     page.wait_for_timeout(200)
     saved.append(_shot(page, review_dir, "12-keybindings"))
     page.evaluate("document.getElementById('menuDialog')?.remove()")
+
+    # Layout submenu (View > 布局).
+    page.click('[data-menu="ui"]')
+    layout_item = ('#menu-ui .menu-item:has-text("布局"), '
+                   '#menu-ui .menu-item:has-text("Layout")')
+    page.hover(layout_item)
+    page.wait_for_selector(
+        '.menu-submenu .menu-item:has-text("恢复默认布局"), '
+        '.menu-submenu .menu-item:has-text("Reset Layout")', timeout=5000)
+    page.wait_for_timeout(200)
+    saved.append(_shot(page, review_dir, "13-layout-menu"))
+    page.keyboard.press("Escape")
+
+    # Verdi-style compile/run options txt dialog (persisted to .svstudio).
+    page.click("#tbCompileOpts")
+    page.wait_for_selector("#optCompile", timeout=5000)
+    page.wait_for_timeout(200)
+    saved.append(_shot(page, review_dir, "14-options"))
+    page.evaluate("document.getElementById('menuDialog')?.remove()")
+
+    # GUI Debug view + real waveform-signal -> RTL source linkage.
+    page.click('[data-view="debug"]')
+    page.wait_for_selector("#view-debug:not(.hidden)", timeout=5000)
+    page.evaluate("typeof gotoSource === 'function' && gotoSource('top.u_sub.q', 0)")
+    page.wait_for_timeout(500)
+    saved.append(_shot(page, review_dir, "15-gui-debug"))
     return saved
 
 

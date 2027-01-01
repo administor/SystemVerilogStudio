@@ -167,7 +167,7 @@ class IvlUvmSimulatorAdapter(SimulatorAdapter):
         # A free-running clock without a $finish in the testbench would make
         # vvp run forever; cap it so a one-click run can never hang the IDE.
         timeout = int(opts.get("timeout", "120"))
-        run_cmd = [self.vvp, artifact]
+        run_cmd = [self.vvp, artifact] + [str(a) for a in (opts.get("run_args") or [])]
         started = time.time()
         try:
             proc = subprocess.run(

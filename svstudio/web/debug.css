@@ -1,0 +1,70 @@
+/* ============================================================================
+ * Verdi-style quick toolbar + GUI Debug workbench (flat VS Code Dark+ chrome)
+ * ==========================================================================*/
+.verdi-toolbar {
+  height: 32px; flex: 0 0 auto; display: flex; align-items: center; gap: 2px;
+  padding: 0 10px; background: #252526; border-bottom: 1px solid #3c3c3c;
+  user-select: none; overflow: hidden;
+}
+.verdi-toolbar .tb-btn {
+  display: inline-flex; align-items: center; gap: 5px; height: 24px;
+  padding: 0 8px; border: 1px solid transparent; border-radius: 0;
+  background: transparent; color: #cccccc; font-size: 11px; cursor: pointer;
+  white-space: nowrap;
+}
+.verdi-toolbar .tb-btn:hover { background: #3c3c3c; color: #fff; }
+.verdi-toolbar .tb-btn:active { background: #094771; }
+.verdi-toolbar .tb-btn.accent { background: #0e639c; color: #fff; }
+.verdi-toolbar .tb-btn.accent:hover { background: #1177bb; }
+.verdi-toolbar .tb-btn.ghost { color: #9d9d9d; }
+.verdi-toolbar .tb-btn.active { background: #094771; color: #fff; }
+.verdi-toolbar .tb-btn:disabled { opacity: .38; cursor: default; }
+.verdi-toolbar .tb-sep { width: 1px; height: 16px; background: #454545; margin: 0 6px; flex: 0 0 auto; }
+.verdi-toolbar .tb-spacer { flex: 1; }
+.verdi-toolbar .tb-debug-info { color: #858585; font: 11px monospace; white-space: nowrap; }
+
+/* GUI Debug view: hierarchy | source | inspector + console */
+#view-debug .view-body { display: flex; flex-direction: column; }
+.debug-body { flex: 1; min-height: 0; display: flex; overflow: hidden; }
+.debug-col { display: flex; flex-direction: column; min-width: 0; overflow: hidden;
+  border-right: 1px solid #3c3c3c; }
+.debug-hier { flex: 0 0 230px; }
+.debug-src { flex: 1; background: #1e1e1e; }
+.debug-insp { flex: 0 0 320px; border-right: 0; }
+.debug-col-title {
+  padding: 5px 10px; background: #252526; border-bottom: 1px solid #3c3c3c;
+  color: #cccccc; font-size: 11px; font-weight: 600; letter-spacing: .02em;
+  flex: 0 0 auto;
+}
+.debug-tree, .debug-signals, .debug-uvm, .debug-bps, .debug-source {
+  overflow: auto; flex: 1; min-height: 0; padding: 6px 8px;
+  font: 12px/1.5 var(--mono, monospace); color: #d4d4d4;
+}
+.debug-signals, .debug-uvm, .debug-bps { flex: 0 0 auto; max-height: 33%; }
+.debug-tree .dt-node { white-space: nowrap; padding: 1px 4px; cursor: pointer; }
+.debug-tree .dt-node:hover { background: #2a2d2e; }
+.debug-tree .dt-node.active { background: #094771; color: #fff; }
+.debug-tree .dt-mod { color: #4ec9b0; }
+.debug-tree .dt-sig { color: #9cdcfe; }
+.debug-source pre { margin: 0; color: #858585; font: 12px/1.5 var(--mono, monospace); }
+.debug-source .ds-line { white-space: pre; padding: 0 6px; cursor: pointer; }
+.debug-source .ds-line:hover { background: #2a2d2e; }
+.debug-source .ds-line.hit { background: #4b3a1a; border-left: 2px solid #dcb67a; }
+.debug-source .ds-num { display: inline-block; width: 42px; color: #6e7681; user-select: none; }
+.debug-source .ds-code { color: #d4d4d4; }
+.debug-kv { display: flex; justify-content: space-between; gap: 8px;
+  padding: 1px 4px; border-bottom: 1px solid #2a2a2a; }
+.debug-kv .k { color: #9cdcfe; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.debug-kv .v { color: #ce9178; font-weight: 600; }
+.debug-kv:hover { background: #2a2d2e; }
+.debug-uvm .du-row { padding: 2px 4px; border-bottom: 1px solid #2a2a2a;
+  color: #c5c5c5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.debug-uvm .du-row.sev-ERROR, .debug-uvm .du-row.sev-FATAL { color: #f48771; }
+.debug-uvm .du-row.sev-WARNING { color: #cca700; }
+.debug-uvm .du-phase { color: #4ec9b0; }
+.debug-bps .bp-row { padding: 2px 6px; cursor: pointer; color: #f48771; }
+.debug-bps .bp-row:hover { background: #2a2d2e; }
+.debug-console { flex: 0 0 26%; min-height: 90px; border-top: 1px solid #3c3c3c;
+  display: flex; flex-direction: column; overflow: hidden; }
+.debug-console-text { margin: 0; padding: 6px 10px; flex: 1; overflow: auto;
+  font: 11px/1.45 var(--mono, monospace); color: #cccccc; white-space: pre-wrap; }

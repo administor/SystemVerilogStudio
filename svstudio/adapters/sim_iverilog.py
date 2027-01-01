@@ -172,7 +172,7 @@ class IverilogSimulatorAdapter(SimulatorAdapter):
         if not artifact or not os.path.exists(artifact):
             return ToolResult.failure("no simulation artifact (compile first)")
         cwd = opts.get("cwd") or os.path.dirname(artifact) or "."
-        run_cmd = [self.vvp, artifact]
+        run_cmd = [self.vvp, artifact] + [str(a) for a in (opts.get("run_args") or [])]
         started = time.time()
         try:
             proc = subprocess.run(

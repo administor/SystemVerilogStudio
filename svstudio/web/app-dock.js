@@ -359,6 +359,10 @@
           if (ev.type === "svstudio:pane-ready") pushSnapshot(rec);
           else if (ev.type === "svstudio:dock") dock(ev.pane);
           else if (ev.type === "svstudio:closed") dock(ev.pane);
+          else if (ev.type === "svstudio:goto-source" &&
+                   typeof window.gotoSource === "function") {
+            window.gotoSource(ev.signal, ev.time);
+          }
         });
       });
     }, 400);
