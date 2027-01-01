@@ -178,3 +178,60 @@ def test_popout_uses_bus_and_stays_offline():
     import re
     for src in re.findall(r'<script[^>]+src="([^"]+)"', text):
         assert not re.match(r"^(https?:)?//", src), "external script: " + src
+
+
+def test_pane_window_caption_apis_destroy_minimize_and_maximize(monkeypatch):
+    """Detached popout caption buttons drive the real native window."""
+    created = []
+
+    class Win:
+        def __init__(self):
+            self.destroyed = False
+            self.minimized = False
+            self.maximized = False
+            self.restored = False
+
+        def minimize(self):
+            self.minimized = True
+
+        def maximize(self):
+            self.maximized = True
+
+        def restore(self):
+            self.restored = True
+
+        def destroy(self):
+            self.destroyed = True
+
+    fake = types.ModuleType("webview")
+    fake.create_window = lambda title, url, **kw: created.append(Win()) or created[-1]
+    monkeypatch.setitem(sys.modules, "webview", fake)
+
+    api = desktop.StudioApi()
+    url = "http://127.0.0.1:8765/popout.html?pane=wave&token=t1"
+    assert api.open_pane_window("wave", url, "波形") is True
+    win = created[0]
+    assert api.pane_window_minimize("wave") is True and win.minimized
+    assert api.pane_window_toggle_maximize("wave") is True and win.maximized
+    assert api.pane_window_toggle_maximize("wave") is True and win.restored
+    assert api.pane_window_close("wave") is True and win.destroyed
+    assert api.pane_window_close("wave") is False
+
+
+def test_layout_menu_and_native_caption_wiring():
+    """Only one explorer root line; layout menu + popout caption work."""
+    idx = (WEB / "index.html").read_text(encoding="utf-8")
+    app = (WEB / "app.js").read_text(encoding="utf-8")
+    dock = (WEB / "app-dock.js").read_text(encoding="utf-8")
+    pop = (WEB / "popout.html").read_text(encoding="utf-8")
+    assert 'id="explorerRoot"' in idx and 'id="projectName"' not in idx
+    assert '$("#explorerRoot")' in app and "projectName" not in app
+    for key in ("'布局'", "'恢复默认布局'", "'恢复到上次布局'",
+                "case 'layoutReset'", "case 'layoutRestoreLast'"):
+        assert key in app, "missing layout menu wiring: " + key
+    for key in ("window.Layout", "layoutReset", "layoutRestoreLast",
+                "svstudio.layout.history.v1", "layoutSnapshot"):
+        assert key in dock, "missing layout history: " + key
+    for key in ("pywebviewready", "pane_window_close", "pane_window_toggle_maximize",
+                "pane_window_minimize", "setupCaption", 'data-a="max"'):
+        assert key in pop, "missing popout caption wiring: " + key

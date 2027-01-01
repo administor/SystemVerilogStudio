@@ -153,9 +153,24 @@
       });
     }
 
+    // pywebview injects window.pywebview.api asynchronously; look it up on
+    // demand instead of once at parse time (the old code missed it and left
+    // the caption buttons hidden forever in the native shell).
+    function pyapi() {
+      var pw = window.pywebview;
+      var a = pw && pw.api;
+      return (a && typeof a.pane_window_minimize === "function") ? a : null;
+    }
+
     function closeMe(fromDock) {
       if (closing) return;
       closing = true;
+      // In the native pywebview shell window.close() cannot destroy the
+      // WinForms window: call the shared js_api explicitly first. The main
+      // window still receives svstudio:dock and restores the pane in place.
+      if (fromDock && pyapi() && typeof pyapi().pane_window_close === "function") {
+        try { pyapi().pane_window_close(pane); } catch (e) {}
+      }
       if (fromDock) {
         postEvent("svstudio:dock");
         try {
@@ -167,41 +182,75 @@
       try { window.close(); } catch (e) {}
     }
 
-    // Caption buttons (frameless pane window): min/max go through the shared
-    // StudioApi js_api; close embeds the pane back into the main window.
-    var pyapi = (window.pywebview && window.pywebview.api) || null;
+    // Caption buttons (frameless pane window): min/max/close go through the
+    // shared StudioApi js_api. Wire lazily and idempotently: pywebview may
+    // inject its API after this script has already run.
     var caption = document.getElementById("pw-caption");
-    if (pyapi && typeof pyapi.pane_window_minimize === "function" && caption) {
+    var captionWired = false, paneMaximized = false;
+    function toggleMaximize() {
+      var a = pyapi();
+      if (a && typeof a.pane_window_toggle_maximize === "function") {
+        a.pane_window_toggle_maximize(pane);
+      } else {
+        try {
+          if (window.screen && window.moveTo && window.resizeTo) {
+            if (paneMaximized) window.resizeTo(1100, 720);
+            else { window.moveTo(0, 0); window.resizeTo(screen.availWidth, screen.availHeight); }
+          }
+        } catch (e) {}
+      }
+      paneMaximized = !paneMaximized;
+      var icon = document.querySelector("#pw-max .codicon");
+      if (icon) {
+        icon.classList.toggle("codicon-chrome-restore", paneMaximized);
+        icon.classList.toggle("codicon-chrome-maximize", !paneMaximized);
+      }
+    }
+    function setupCaption() {
+      if (captionWired || !pyapi() || !caption) return;
+      captionWired = true;
       caption.hidden = false;
       ["#pw-min", "#pw-max", "#pw-close"].forEach(function (sel) {
         var b = document.querySelector(sel);
         if (b) b.addEventListener("mousedown", function (e) { e.stopPropagation(); });
       });
       document.getElementById("pw-min").onclick = function (e) {
-        e.stopPropagation(); pyapi.pane_window_minimize(pane);
+        e.stopPropagation(); var a = pyapi(); if (a) a.pane_window_minimize(pane);
       };
       document.getElementById("pw-max").onclick = function (e) {
-        e.stopPropagation(); pyapi.pane_window_toggle_maximize(pane);
+        e.stopPropagation(); toggleMaximize();
       };
       document.getElementById("pw-close").onclick = function (e) {
         e.stopPropagation(); closeMe(true);
       };
     }
-    // "…" menu: the only pane action left (embed back).
+    setupCaption();
+    window.addEventListener("pywebviewready", setupCaption);
+
+    // "…" menu: maximize/restore + embed back into the main window.
     document.getElementById("pw-more").onclick = function (e) {
       e.stopPropagation();
       var old = document.querySelector(".pane-menu");
       if (old) { old.remove(); return; }
       var m = document.createElement("div");
       m.className = "pane-menu";
-      m.innerHTML = '<div class="pane-menu-item" data-a="dock">' +
-        '<span class="codicon codicon-chrome-restore"></span> 嵌回主窗口</div>';
+      m.innerHTML =
+        '<div class="pane-menu-item" data-a="max">' +
+          '<span class="codicon codicon-chrome-maximize"></span> 最大化 / 还原</div>' +
+        '<div class="pane-menu-item" data-a="dock">' +
+          '<span class="codicon codicon-chrome-restore"></span> 嵌回主窗口</div>';
       document.body.appendChild(m);
       var r = this.getBoundingClientRect();
       m.style.left = Math.max(4, Math.min(r.left, window.innerWidth - 190)) + "px";
       m.style.top = (r.bottom + 4) + "px";
       m.addEventListener("mousedown", function (ev) { ev.stopPropagation(); });
-      m.querySelector(".pane-menu-item").onclick = function () { m.remove(); closeMe(true); };
+      m.querySelectorAll(".pane-menu-item").forEach(function (it) {
+        it.onclick = function () {
+          m.remove();
+          if (it.getAttribute("data-a") === "max") toggleMaximize();
+          else closeMe(true);
+        };
+      });
     };
     document.addEventListener("mousedown", function (e) {
       var old = document.querySelector(".pane-menu");
@@ -233,7 +282,13 @@
     } catch (e) {}
     loadSnapshot();
 
+    document.getElementById("pw-bar").addEventListener("dblclick", function (e) {
+      if (e.target.closest && e.target.closest("button")) return;
+      toggleMaximize();
+    });
+
     window.setInterval(function () {
+      if (!captionWired) setupCaption();
       if (!gotData) loadSnapshot();
       jsonGet("/api/pane/events?since=" + lastSeq +
               "&pane=" + encodeURIComponent(pane) +

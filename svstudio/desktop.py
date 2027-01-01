@@ -210,6 +210,15 @@ class StudioApi:
         except Exception:
             return False
 
+    def pane_window_close(self, pane):
+        """Close a detached pane window from its own caption button.
+
+        ``window.close()`` inside a pywebview/WebView2 page does not destroy
+        the native form, so the popout page calls this js_api method directly
+        before notifying the main window to dock the pane back.
+        """
+        return self.close_pane_window(pane)
+
     def pick_project_file(self):
         """Native open dialog filtered on *.svstudio project files.
 

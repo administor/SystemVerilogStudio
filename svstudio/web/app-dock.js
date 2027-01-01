@@ -32,11 +32,14 @@
 
 (function () {
   var KEY = "svstudio.dock.v2";
+  var LAYOUT_KEY = "svstudio.layout.history.v1";
+  var AB_KEY = "svstudio.activitybar.v1";
   var PANES = {};       // id -> {id, el, title, kind, origin, token, mode, child, ...}
   var order = [];
   var lastSeq = 0;
   var lastWindow = null;
   var pollTimer = null;
+  var lastLayoutJson = "";
 
   /* ---------- persistence (diagnostics only; never auto-restore) -------- */
   function persisted() {
@@ -373,6 +376,94 @@
 
   /* ---------- drag-out gesture lives on the "…" button (wireMore) ------- */
 
+  /* ---------- layout history: reset to default / restore last ----------- */
+  function layoutSnapshot() {
+    var sb = document.getElementById("primarySidebar");
+    var pn = document.getElementById("panel");
+    var active = document.querySelector("#activitybar .act.active");
+    var hidden = [];
+    try { hidden = JSON.parse(localStorage.getItem(AB_KEY) || "[]") || []; } catch (e) {}
+    return {
+      popped: order.filter(function (id) { return PANES[id] && PANES[id].mode; }),
+      sidebar: !!(sb && sb.style.display !== "none"),
+      sidebarWidth: (sb && sb.style.width) || "",
+      panel: !!(pn && !pn.classList.contains("hidden")),
+      panelHeight: (pn && pn.style.height) || "",
+      view: active ? active.getAttribute("data-view") : "explorer",
+      hiddenAct: hidden
+    };
+  }
+  function layoutDefault() {
+    return { popped: [], sidebar: true, sidebarWidth: "", panel: false,
+             panelHeight: "", view: "explorer", hiddenAct: [] };
+  }
+  function loadLayoutHistory() {
+    try {
+      var h = JSON.parse(localStorage.getItem(LAYOUT_KEY) || "[]");
+      return Array.isArray(h) ? h : [];
+    } catch (e) { return []; }
+  }
+  function recordLayout(snap) {
+    var h = loadLayoutHistory();
+    var j = JSON.stringify(snap);
+    if (h.length && JSON.stringify(h[h.length - 1]) === j) return;
+    h.push(snap);
+    if (h.length > 12) h = h.slice(-12);
+    try { localStorage.setItem(LAYOUT_KEY, JSON.stringify(h)); } catch (e) {}
+  }
+  function applyActivityVisibility(hidden) {
+    var list = hidden || [];
+    Array.prototype.forEach.call(document.querySelectorAll("#activitybar .act"), function (b) {
+      b.style.display = list.indexOf(b.getAttribute("data-view")) !== -1 ? "none" : "";
+    });
+  }
+  function applyLayout(snap) {
+    if (!snap) return false;
+    dockAll();
+    var sb = document.getElementById("primarySidebar");
+    var res = document.getElementById("sbResizer");
+    if (sb) {
+      sb.style.display = snap.sidebar === false ? "none" : "flex";
+      sb.style.width = snap.sidebarWidth || "";
+    }
+    if (res) res.style.display = snap.sidebar === false ? "none" : "block";
+    var pn = document.getElementById("panel");
+    if (pn) {
+      pn.classList.toggle("hidden", snap.panel === false);
+      pn.style.height = snap.panelHeight || "";
+    }
+    if (typeof window.togglePanel === "function") window.togglePanel(!!snap.panel);
+    try { localStorage.setItem(AB_KEY, JSON.stringify(snap.hiddenAct || [])); } catch (e) {}
+    applyActivityVisibility(snap.hiddenAct || []);
+    if (typeof window.switchView === "function") window.switchView(snap.view || "explorer", false);
+    (snap.popped || []).forEach(function (id) { if (PANES[id]) pop(id); });
+    try { window.dispatchEvent(new Event("resize")); } catch (e) {}
+    return true;
+  }
+  function layoutReset() {
+    recordLayout(layoutSnapshot());
+    applyLayout(layoutDefault());
+    recordLayout(layoutDefault());
+    lastLayoutJson = JSON.stringify(layoutDefault());
+    notify(typeof window.t === "function" ? window.t("已恢复默认布局") : "已恢复默认布局");
+    return true;
+  }
+  function layoutRestoreLast() {
+    var cur = layoutSnapshot();
+    var h = loadLayoutHistory();
+    for (var i = h.length - 1; i >= 0; i--) {
+      if (JSON.stringify(h[i]) !== JSON.stringify(cur)) {
+        applyLayout(h[i]);
+        recordLayout(h[i]);
+        lastLayoutJson = JSON.stringify(h[i]);
+        notify(typeof window.t === "function" ? window.t("已恢复到上次布局") : "已恢复到上次布局");
+        return true;
+      }
+    }
+    notify(typeof window.t === "function" ? window.t("没有可恢复的上次布局") : "没有可恢复的上次布局");
+    return false;
+  }
+
   /* ---------- VSCode UI wiring (command center, sections, gear) --------- */
   function wireUI() {
     var cc = document.getElementById("cmdCenter");
@@ -432,6 +523,21 @@
     wireUI();
     // Re-register if app.js injects new panes later.
     window.setInterval(register, 2500);
+    // Autosave every distinct layout so "恢复到上次布局" always has a target.
+    lastLayoutJson = JSON.stringify(layoutSnapshot());
+    recordLayout(layoutSnapshot());
+    window.setInterval(function () {
+      var cur = layoutSnapshot();
+      var j = JSON.stringify(cur);
+      if (j !== lastLayoutJson) { lastLayoutJson = j; recordLayout(cur); }
+    }, 800);
+    window.Layout = {
+      snapshot: layoutSnapshot,
+      defaultLayout: layoutDefault,
+      apply: applyLayout,
+      reset: layoutReset,
+      restoreLast: layoutRestoreLast
+    };
     window.Dock = {
       pop: pop, dock: dock, dockAll: dockAll,
       isPopped: function (id) { return !!(PANES[id] && PANES[id].mode); },

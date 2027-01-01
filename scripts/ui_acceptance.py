@@ -271,7 +271,7 @@ def main() -> int:
             # open, so it is absent on the welcome/first paint.
             state = cdp.evaluate(
                 "({ready: document.readyState, "
-                " proj: (document.querySelector('#projectName')||{}).textContent || '',"
+                " proj: (document.querySelector('#explorerRoot')||{}).textContent || '',"
                 " files: typeof State !== 'undefined' ? State.allFiles.length : 0})")
             if isinstance(state, dict) and state.get("ready") == "complete" \
                     and state.get("files", 0) > 0:

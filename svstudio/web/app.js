@@ -179,6 +179,11 @@ const MENUS = {
     { label: '底部面板', shortcut: 'Ctrl+J', action: 'togglePanel' },
     { label: '命令面板', shortcut: 'Ctrl+Shift+P', action: () => openPalette('cmd') },
     { sep: true },
+    { label: '布局', shortcut: '', submenu: [
+      { label: '恢复默认布局', shortcut: '', action: 'layoutReset' },
+      { label: '恢复到上次布局', shortcut: '', action: 'layoutRestoreLast' },
+    ]},
+    { sep: true },
     { label: '语言', shortcut: '', submenu: [
       { label: 'English', shortcut: '', action: 'setLangEn' },
       { label: 'Deutsch', shortcut: '', action: 'setLangDe' },
@@ -407,7 +412,6 @@ async function openProject(root) {
     _viewTouchedByUser = false;
     const info = await apiPost("/api/open", { root });
     State.root = info.root;
-    $("#projectName").textContent = "· " + basename(State.root);
     setStatus(t('已打开：{0}（{1} 个文件）', info.root, info.files), true);
     await loadTree();
     await showEditor();
@@ -1496,7 +1500,7 @@ function initResizers() {
 
 /* ---------------- Status ---------------- */
 function setStatus(msg, isOk) {
-  const pn = $("#projectName");
+  const pn = $("#explorerRoot");
   if (pn) pn.title = msg;
   const el = $("#sbStatus");
   if (el) {
@@ -1817,6 +1821,8 @@ function handleMenuAction(action) {
     case 'exitApp': doExitApp(); break;
     case 'toggleSidebar': { const p=$('#primarySidebar');const h=p.style.display==='none';p.style.display=h?'flex':'none';$('#sbResizer').style.display=h?'block':'none'; } break;
     case 'togglePanel': togglePanel(); break;
+    case 'layoutReset': if (window.Layout) window.Layout.reset(); break;
+    case 'layoutRestoreLast': if (window.Layout) window.Layout.restoreLast(); break;
     case 'showShortcuts': showShortcutsDialog(); break;
     case 'showAbout': showAboutDialog(); break;
     case 'openProject': doOpenProject(); break;
@@ -1893,7 +1899,7 @@ async function doSaveAll() {
   }
   setStatus('全部已保存');
 }
-function doCloseFolder() { closeAllTabs(); State.root=null; State.tree=[]; State.allFiles=[]; const er=$("#explorerRoot"); if (er) er.textContent = t('未打开项目'); const pn=$("#projectName"); if (pn) pn.textContent=""; renderWelcome(); }
+function doCloseFolder() { closeAllTabs(); State.root=null; State.tree=[]; State.allFiles=[]; const er=$("#explorerRoot"); if (er) { er.textContent = t('未打开项目'); er.title = ""; } renderWelcome(); }
 function doCloseProject() { doCloseFolder(); State.metrics=null; State.problems=[]; State.recommendations=[]; if(State.graphNet){State.graphNet.destroy();State.graphNet=null;} }
 function doExitApp() {
   const dirty = Array.from(State.dirty);
