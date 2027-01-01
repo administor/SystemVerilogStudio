@@ -113,4 +113,11 @@ deliverables/
 # (all are random-suffixed; tracked source root `svstudio/` has no underscore)
 /sv*_*/
 /tmp[a-z0-9]*/
+/tmp_*/
 /pytest-of-*/
+# UI-review / playwright scratch (tests/gui, scripts/ui_review.py)
+.ui-tmp*/
+playwright-artifacts-*/
+.build.log
+.exe-run.log
+debug.log

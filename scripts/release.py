@@ -35,20 +35,35 @@ def run(cmd: list[str]) -> bool:
     return subprocess.call(cmd, cwd=ROOT) == 0
 
 
+def clean_before_release() -> None:
+    """Delete stale project-local temp trees + ``_MEI*`` unpack dirs first."""
+    scripts_dir = os.path.dirname(os.path.abspath(__file__))
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    import clean_temp
+    result = clean_temp.clean_release_temp(ROOT)
+    print(f"[clean] removed {len(result['removed'])} temp dirs, "
+          f"{len(result['failed'])} locked/skipped")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="SVStudio one-click release builder")
     ap.add_argument("--exe", action="store_true", help="also build PyInstaller native binary")
     ap.add_argument("--vsix", action="store_true", help="also package the VS Code extension")
     ap.add_argument("--all", action="store_true", help="build wheel + exe + vsix")
+    ap.add_argument("--no-clean", action="store_true",
+                    help="skip the pre-release clean of stale temp dirs")
     args = ap.parse_args()
 
+    if not args.no_clean:
+        clean_before_release()
     ok = True
     ok &= run(["uv", "build"])
     if args.exe or args.all:
         ok &= run([
             "python", "-m", "PyInstaller",
             "packaging/pyinstaller/studio.spec",
-            "--noconfirm", "--distpath", "packaging/pyinstaller/out",
+            "--noconfirm", "--clean", "--distpath", "packaging/pyinstaller/out",
         ])
     if args.vsix or args.all:
         ok &= run([

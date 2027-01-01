@@ -74,19 +74,32 @@
 }
 [data-pane]:hover > .pane-tools, .pane-tools:hover { opacity: 1; pointer-events: auto; }
 [data-pane].pane-detached > .pane-tools { opacity: 1; pointer-events: auto; }
-.pane-btn, .pane-grip {
+.pane-btn {
   width: 20px; height: 20px; display: inline-flex; align-items: center; justify-content: center;
   background: transparent; border: none; border-radius: 3px; color: #bbbbbb; cursor: pointer;
 }
 .pane-btn:hover { background: #094771; color: #fff; }
-.pane-grip { cursor: grab; }
-.pane-grip:active { cursor: grabbing; }
-.pane-btn .codicon, .pane-grip .codicon { font-size: 14px; }
-/* Avoid overlapping view-header action buttons / panel tabs / log header. */
-.view-header .header-actions { padding-right: 74px; }
-.panel-tabs { padding-right: 74px; }
-.log-header { padding-right: 74px; }
+.pane-btn .codicon { font-size: 14px; }
+/* Avoid overlapping view-header action buttons / panel tabs / log header.
+   Only ONE "…" button now (was three icons). */
+.view-header .header-actions { padding-right: 34px; }
+.panel-tabs { padding-right: 34px; }
+.log-header { padding-right: 34px; }
 .log-header .search-ext { margin-right: 0; }
+
+/* ----- "…" pane menu (app-dock.js) ----- */
+.pane-menu {
+  position: fixed; z-index: 99998; min-width: 170px; padding: 4px;
+  background: #252526; border: 1px solid #454545; box-shadow: 0 4px 14px #0009;
+  font-size: 12px; color: #cccccc;
+}
+.pane-menu-item {
+  display: flex; align-items: center; gap: 8px; padding: 5px 10px; cursor: pointer;
+  white-space: nowrap; border-radius: 2px;
+}
+.pane-menu-item:hover { background: #094771; color: #fff; }
+.pane-menu-item .codicon { font-size: 13px; color: #9d9d9d; }
+.pane-menu-item:hover .codicon { color: #fff; }
 
 /* ----- Placeholder left behind when a pane is detached ----- */
 .pane-placeholder {

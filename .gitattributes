@@ -13,3 +13,10 @@
 *.woff binary
 *.woff2 binary
 *.ttf binary
+
+# --- source distributions (make source-dist / git archive) -----------------
+# Verilator (LGPL-3.0) + Cygwin runtime (LGPL-3.0) binaries live in the repo
+# for local dev convenience only. License iron rule: no redistribution of
+# GPL/LGPL binaries — exclude them (and the MIT z3 exe) from source zips.
+svstudio/tools/win/** export-ignore
+svstudio/vendor/z3/** export-ignore

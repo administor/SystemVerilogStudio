@@ -229,7 +229,7 @@ def test_popout_page_is_offline_and_self_contained():
     assert "<!DOCTYPE html>" in text
     assert "svstudio:pane-ready" in text
     assert "svstudio:dock" in text
-    assert "pw-dock" in text
+    assert "pw-more" in text
     assert "/api/pane/snapshot" in text and "/api/pane/event" in text
     # No CDN / external script (local bundled i18n.js is allowed).
     for bad in ("http://", "https://", "@import", "url(http"):

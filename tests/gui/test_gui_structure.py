@@ -108,9 +108,11 @@ def test_index_has_vscode_command_center_and_sidebar_sections():
     assert "cmd-center" in text
     assert 'id="activityGear"' in text
     assert 'href="dock.css"' in text
-    # Three VSCode-style sidebar view sections.
-    for section in ("open-editors", "files", "outline"):
+    # VSCode-style sidebar view sections ("Open Editors" was deliberately
+    # removed — the explorer shows only the folder tree + outline).
+    for section in ("files", "outline"):
         assert 'data-section="%s"' % section in text, "missing section " + section
+    assert "open-editors" not in text
 
 
 def test_index_declares_every_main_pane_as_detachable():
@@ -144,7 +146,7 @@ def test_dock_and_popout_assets_are_linked_and_offline():
     assert ".float-window" not in css and ".float-head" not in css
     assert ".sb-icon-btn" not in css and ".sidebar-header-actions" not in css
     pop = (web / "popout.html").read_text(encoding="utf-8")
-    assert "svstudio:dock" in pop and "pw-dock" in pop
+    assert "svstudio:dock" in pop and "pw-more" in pop
     assert "/api/pane/snapshot" in pop and "/api/pane/event" in pop
     for bad in ("http://", "https://", "@import", "//cdn"):
         assert bad not in pop, "popout leaked external resource: " + bad
@@ -186,7 +188,7 @@ def test_i18n_default_english_supports_german_and_chinese():
     js = (web / "i18n.js").read_text(encoding="utf-8")
     assert 'SUPPORTED = ["en", "de", "zh"]' in js
     assert 'DEFAULT_LANG = "en"' in js
-    assert '"menu.project": ["Project", "Projekt", "项目"]' in js
+    assert '"menu.project": ["File", "Datei", "文件"]' in js
     idx = (web / "index.html").read_text(encoding="utf-8")
     assert '<html lang="en">' in idx
     assert 'src="i18n.js"' in idx

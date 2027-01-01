@@ -29,7 +29,7 @@
 
   // ---- static markup strings: key -> [en, de, zh] ------------------------
   const UI = {
-    "menu.project": ["Project", "Projekt", "项目"],
+    "menu.project": ["File", "Datei", "文件"],
     "menu.code": ["Code", "Code", "编码"],
     "menu.understand": ["Understand", "Verstehen", "理解"],
     "menu.verify": ["Verify", "Verifizieren", "验证"],
@@ -41,6 +41,10 @@
       "Befehlszentrale — Dateien und Befehle suchen (Ctrl+Shift+P)",
       "命令中心 — 搜索文件与命令 (Ctrl+Shift+P)"],
     "cmdCenter.aria": ["Command Center", "Befehlszentrale", "命令中心"],
+
+    "win.minimize": ["Minimize", "Minimieren", "最小化"],
+    "win.maximize": ["Maximize / Restore", "Maximieren / Wiederherstellen", "最大化 / 还原"],
+    "win.close": ["Close", "Schließen", "关闭"],
 
     "act.explorer": ["Explorer / file structure (Ctrl+Shift+E)", "Explorer / Dateistruktur (Ctrl+Shift+E)", "项目 / 文件结构 (Ctrl+Shift+E)"],
     "act.metrics": ["Module view / complexity metrics (Ctrl+Shift+M)", "Modulansicht / Komplexitätsmetriken (Ctrl+Shift+M)", "模块视图 / 复杂度度量 (Ctrl+Shift+M)"],
@@ -56,6 +60,7 @@
     "sidebar.emptyRoot": ["No project open", "Kein Projekt geöffnet", "未打开项目"],
     "sidebar.openEditors": ["Open Editors", "Geöffnete Editoren", "打开的编辑器"],
     "sidebar.noOpenFiles": ["No open files", "Keine geöffneten Dateien", "暂无打开的文件"],
+
     "sidebar.projectFiles": ["Project Files", "Projektdateien", "项目文件"],
     "sidebar.filter": ["Filter files…", "Dateien filtern…", "筛选文件名…"],
     "sidebar.outline": ["Outline", "Gliederung", "大纲"],
@@ -64,9 +69,9 @@
 
     "editor.pane": ["Editor", "Editor", "编辑器"],
     "welcome.subtitle": ["Full-stack Verilog / SystemVerilog development environment", "Vollständige Verilog-/SystemVerilog-Entwicklungsumgebung", "Verilog / SystemVerilog 全栈开发环境"],
-    "welcome.hint": ["Use <b>Project → Open Folder</b> or <b>Ctrl+K O</b> to get started",
-      "Mit <b>Projekt → Ordner öffnen</b> oder <b>Ctrl+K O</b> starten",
-      "使用 <b>项目 → 打开文件夹</b> 或 <b>Ctrl+K O</b> 开始"],
+    "welcome.hint": ["Use <b>File → Open Folder</b> or <b>Ctrl+K O</b> to get started",
+      "Mit <b>Datei → Ordner öffnen</b> oder <b>Ctrl+K O</b> starten",
+      "使用 <b>文件 → 打开文件夹</b> 或 <b>Ctrl+K O</b> 开始"],
     "welcome.recent": ["Recent Projects", "Zuletzt verwendete Projekte", "最近项目"],
     "welcome.shortcuts": ["Shortcuts", "Tastenkürzel", "快捷键"],
     "welcome.shortcutsList": ["F2 Rename · Ctrl+P Quick Open · Ctrl+S Save · Ctrl+Shift+P Command Palette · F5 Simulate",
@@ -166,6 +171,12 @@
     "中文": ["中文", "中文"],
     "打开文件": ["Open File", "Datei öffnen"],
     "打开文件夹": ["Open Folder", "Ordner öffnen"],
+    "新建文件": ["New File", "Neue Datei"],
+    "键盘快捷方式": ["Keyboard Shortcuts", "Tastenkombinationen"],
+    "重置为默认": ["Reset to default", "Auf Standard zur\u00fccksetzen"],
+    "按下按键\u2026": ["Press desired key combination\u2026", "Gew\u00fcnschte Tastenkombination dr\u00fccken\u2026"],
+    "等待第二个按键\u2026": ["waiting for second key of chord\u2026", "warte auf zweiten Teil der Kombination\u2026"],
+    "点击快捷键，然后按下新的组合键。更改保存在本机。": ["Click a keybinding, then press the new combination. Changes are stored locally.", "Klicken Sie auf eine Tastenkombination und dr\u00fccken Sie die neue Kombination. \u00c4nderungen werden lokal gespeichert."],
     "打开项目": ["Open Project", "Projekt öffnen"],
     "最近": ["Recent", "Zuletzt"],
     "保存": ["Save", "Speichern"],
@@ -282,6 +293,11 @@
     "键入命令… (Ctrl+Shift+P)": ["Type a command… (Ctrl+Shift+P)", "Befehl eingeben… (Ctrl+Shift+P)"],
     "键入文件名… (Ctrl+P)": ["Type a file name… (Ctrl+P)", "Dateinamen eingeben… (Ctrl+P)"],
     "打开项目…": ["Open Project…", "Projekt öffnen…"],
+    "保存项目…": ["Save Project…", "Projekt speichern…"],
+    "请输入 .svstudio 项目文件的绝对路径：": ["Enter the absolute path of a .svstudio project file:", "Absoluten Pfad einer .svstudio-Projektdatei eingeben:"],
+    "已显示：{0}": ["Shown: {0}", "Eingeblendet: {0}"],
+    "已隐藏：{0}": ["Hidden: {0}", "Ausgeblendet: {0}"],
+    "已打开项目：{0}": ["Project opened: {0}", "Projekt geöffnet: {0}"],
     "查看复杂度度量": ["Show complexity metrics", "Komplexitätsmetriken anzeigen"],
     "查看智能重构推荐": ["Show refactoring recommendations", "Refactoring-Empfehlungen anzeigen"],
     "查看设计类图": ["Show design graph", "Entwurfsgraph anzeigen"],

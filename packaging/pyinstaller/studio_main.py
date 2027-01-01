@@ -438,6 +438,39 @@ def _build_app(root=None, tools_toml=None):
     return app
 
 
+def _hide_auto_allocated_console() -> None:
+    """Hide the console window Windows allocates for a double-click launch.
+
+    The frozen exe stays a CONSOLE-subsystem binary on purpose: a GUI-subsystem
+    parent cannot drive Cygwin toolchain spawns (Verilator's internal ``make``
+    and its z3 solver fail with exit status 127 when no console exists). But a
+    console exe launched from Explorer pops a black terminal behind the IDE —
+    exactly what users complain about.
+
+    Distinguish the two launch styles with ``GetConsoleProcessList``:
+      - only our own process is attached -> Explorer auto-allocated the console
+        -> hide it (SW_HIDE). Stdio is untouched, so CLI output via pipes
+        (subprocess capture) still works.
+      - several processes attached -> the console was inherited from a real
+        terminal (cmd / PowerShell), keep it visible so CLI output shows.
+    """
+    if not sys.platform.startswith("win"):
+        return
+    try:
+        import ctypes
+
+        k32 = ctypes.windll.kernel32
+        buf = (ctypes.c_uint32 * 2)()
+        n = k32.GetConsoleProcessList(buf, 2)
+        if n > 1:
+            return  # shared with a terminal -> keep the console visible
+        hwnd = k32.GetConsoleWindow()
+        if hwnd:
+            k32.ShowWindow(hwnd, 0)  # SW_HIDE
+    except Exception:
+        pass
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(
         prog="SystemVerilogStudio",
@@ -462,6 +495,10 @@ def main(argv=None) -> int:
     ap.add_argument("--selftest-json", action="store_true",
                     help="emit the self-test report as JSON (implies --selftest)")
     args = ap.parse_args(argv)
+
+    # Hide the black terminal Windows allocates behind a double-click launch
+    # (kept visible for real terminal launches, see the docstring).
+    _hide_auto_allocated_console()
 
     # Make the bundled (or host) z3 reachable by Verilator before any tool
     # subprocess is spawned. Harmless when absent; essential for UVM

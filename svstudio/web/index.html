@@ -36,21 +36,24 @@
   <script src="vendor/monaco-vs/vs/loader.js"></script>
 </head>
 <body>
-  <!-- Menu bar -->
-  <nav id="menubar">
+  <!-- Menu bar. The whole strip is a pywebview drag region (frameless window),
+       caption buttons are injected by app.js once window.pywebview is ready. -->
+  <nav id="menubar" class="pywebview-drag-region">
     <!-- Scenario-based top menu (keys MUST match MENUS in app.js).
-         界面/帮助 right-aligned via .menu-right so business menus stay left. -->
+         All scenario menus live on the LEFT, like VS Code; the window
+         caption buttons (min/max/close) sit at the far right. -->
     <div class="menu-container" id="menuContainer">
-      <button class="menu-btn" data-menu="project" data-i18n="menu.project">Project</button>
+      <button class="menu-btn" data-menu="project" data-i18n="menu.project">File</button>
       <button class="menu-btn" data-menu="code" data-i18n="menu.code">Code</button>
       <button class="menu-btn" data-menu="understand" data-i18n="menu.understand">Understand</button>
       <button class="menu-btn" data-menu="verify" data-i18n="menu.verify">Verify</button>
       <button class="menu-btn" data-menu="debug" data-i18n="menu.debug">Debug</button>
       <button class="menu-btn" data-menu="collaborate" data-i18n="menu.collaborate">Collaborate</button>
-      <button class="menu-btn menu-right" data-menu="ui" data-i18n="menu.ui">View</button>
+      <button class="menu-btn" data-menu="ui" data-i18n="menu.ui">View</button>
       <button class="menu-btn" data-menu="help" data-i18n="menu.help">Help</button>
     </div>
-    <!-- VSCode-style Command Center: one click opens the command palette. -->
+    <!-- VSCode-style Command Center: one click opens the command palette.
+         No version string on the right — the caption buttons own that corner. -->
     <button id="cmdCenter" class="cmd-center" type="button"
             data-i18n-title="cmdCenter.title" data-i18n-aria-label="cmdCenter.aria"
             title="Command Center — search files and commands (Ctrl+Shift+P)" aria-label="Command Center">
@@ -58,7 +61,17 @@
       <span class="cmd-center-text">SystemVerilogStudio</span>
       <span class="cmd-center-hint">Ctrl+Shift+P</span>
     </button>
-    <span class="menu-title-right">SystemVerilogStudio v0.1</span>
+    <!-- VS Code-style window caption buttons (native pywebview shell only;
+         hidden in browser / Edge app windows where the OS frame provides
+         min/max/close). Wired in app.js setupWindowControls(). -->
+    <div id="winControls" class="win-controls" hidden>
+      <button id="winMin" class="win-btn" type="button" tabindex="-1"
+              data-i18n-title="win.minimize" title="Minimize" aria-label="Minimize"><span class="codicon codicon-chrome-minimize"></span></button>
+      <button id="winMax" class="win-btn" type="button" tabindex="-1"
+              data-i18n-title="win.maximize" title="Maximize / Restore" aria-label="Maximize"><span class="codicon codicon-chrome-maximize"></span></button>
+      <button id="winClose" class="win-btn win-close" type="button" tabindex="-1"
+              data-i18n-title="win.close" title="Close" aria-label="Close"><span class="codicon codicon-chrome-close"></span></button>
+    </div>
   </nav>
   <div id="menuDropdowns" class="menu-dropdowns"></div>
 
@@ -74,9 +87,9 @@
     <div id="activitybar">
       <div class="activity top">
         <button class="act" data-view="explorer" data-i18n-title="act.explorer" title="Explorer / file structure (Ctrl+Shift+E)"><span class="codicon codicon-files"></span></button>
+        <button class="act" data-view="graph" data-i18n-title="act.graph" title="Design graph (Ctrl+Shift+G)"><span class="codicon codicon-graph"></span></button>
         <button class="act" data-view="metrics" data-i18n-title="act.metrics" title="Module view / complexity metrics (Ctrl+Shift+M)"><span class="codicon codicon-pie-chart"></span></button>
         <button class="act" data-view="recommend" data-i18n-title="act.recommend" title="Refactoring recommendations"><span class="codicon codicon-lightbulb"></span></button>
-        <button class="act" data-view="graph" data-i18n-title="act.graph" title="Design graph (Ctrl+Shift+G)"><span class="codicon codicon-graph"></span></button>
         <button class="act" data-view="search" data-i18n-title="act.search" title="Find in project (Ctrl+Shift+F)"><span class="codicon codicon-search"></span></button>
         <button class="act" data-view="waveform" data-i18n-title="act.waveform" title="Simulation wave & log (Verdi-style -ssf)"><span class="codicon codicon-pulse"></span></button>
         <button class="act" data-view="coverage" data-i18n-title="act.coverage" title="Verification coverage report"><span class="codicon codicon-graph-line"></span></button>
@@ -98,10 +111,8 @@
       <div class="sidebar-sub" id="explorerRoot">No project open</div>
       <div id="projectName" class="project-name"></div>
 
-      <div class="sb-section" data-section="open-editors">
-        <div class="sb-section-title"><span class="codicon codicon-chevron-down"></span> <span data-i18n="sidebar.openEditors">Open Editors</span></div>
-        <div class="sb-section-body" id="sbOpenEditors"><div class="kv sb-empty" data-i18n="sidebar.noOpenFiles">No open files</div></div>
-      </div>
+      <!-- Only the folder tree (and the outline) — per product decision the
+           "Open Editors" list is deliberately not shown here. -->
 
       <div class="sb-section sb-section-grow" data-section="files">
         <div class="sb-section-title"><span class="codicon codicon-chevron-down"></span> <span data-i18n="sidebar.projectFiles">Project Files</span></div>
@@ -137,7 +148,7 @@
                 <div class="codicon codicon-rocket welcome-icon"></div>
                 <h1>SystemVerilogStudio</h1>
                 <p class="welcome-subtitle" data-i18n="welcome.subtitle">Full-stack Verilog / SystemVerilog development environment</p>
-                <p class="welcome-hint" data-i18n-html="welcome.hint">Use <b>Project → Open Folder</b> or <b>Ctrl+K O</b> to get started</p>
+                <p class="welcome-hint" data-i18n-html="welcome.hint">Use <b>File → Open Folder</b> or <b>Ctrl+K O</b> to get started</p>
                 <div class="welcome-actions">
                   <button class="welcome-btn primary" id="welcomeOpen" type="button"><span class="codicon codicon-folder-opened"></span> <span data-i18n="welcome.openFolder">Open Folder</span></button>
                   <button class="welcome-btn" id="welcomeCompile" type="button"><span class="codicon codicon-gear"></span> <span data-i18n="welcome.compile">Compile</span></button>

@@ -15,12 +15,19 @@ Scans the project for compiler / simulator / test / build artifacts and
 removes them so the working tree only carries real source + deliverables.
 
 SAFETY (nothing below is ever deleted):
-  * ``deliverables/``  - principle-10 evidence (exe / VCD / log / report)
+  * ``deliverables/`` evidence - exe / VCD / log / report / screenshot files
+    are kept. Only regenerable scratch *subtrees* inside ``deliverables`` are
+    removed (``_pyi_tmp``, ``_pw_tmp``, ``_appdata``, ``work`` of a dated
+    delivery dir, and onefile ``_MEI*`` unpack dirs).
   * ``.git/``          - the repository itself
   * ``svstudio/thirdparty`` - intentional local Verilator/UVM source copy
   * any path still tracked by git (use --force-untrack to drop it from the
     index first; this is only needed for historically-miscommitted generated
     dirs such as ``*_obj_dir`` / ``_vobj_check``)
+
+The release pipeline calls :func:`clean_release_temp` before every build so
+stale ``_MEI*`` onefile unpack dirs (each ~100 MB) and old per-run temp trees
+never pile up again.
 
 Usage:
     python scripts/clean_temp.py                 # dry run, prints what would go
@@ -36,6 +43,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -47,6 +55,8 @@ TOP_DIRS = [
     "packaging/pyinstaller/build",
     "packaging/pyinstaller/out",
     ".pyinstaller-tmp",
+    ".release-smoke-backup",   # previous exe versions kept by the atomic publish
+    "reports",
     ".diag",
     ".pytest_cache",
     "svstudio.egg-info",
@@ -57,7 +67,34 @@ TOP_DIRS = [
 
 # Basename globs for temp directories (matched recursively).
 TEMP_DIR_GLOBS = ["_vobj", "_vobj_check", "*_obj_dir", "__pycache__",
-                  ".pytest-tmp*", "_e2e_out"]
+                  ".pytest-tmp*", "_e2e_out", ".ui-tmp*",
+                  "playwright-artifacts-*"]
+
+# Scratch dirs created directly at the repo root by tests / smoke runs
+# (mirrors the /tmp[a-z0-9]*/ and /sv*_*/ rules in .gitignore).
+ROOT_SCRATCH_GLOBS = ["tmp[a-z0-9]*", "tmp_*", "sv*_*", "_pyi_tmp", "_pw_tmp",
+                      "_appdata"]
+
+# Onefile unpack dirs + Verilator/app scratch created by the frozen exe.
+UNPACK_DIR_GLOBS = ["_MEI*", "svstudio_obj_*", "svapp_*"]
+
+# Regenerable scratch subtrees that may live inside deliverables/.
+DELIVERABLE_SCRATCH_NAMES = {"_pyi_tmp", "_pw_tmp", "_appdata"}
+
+# Project-local temp/build trees wiped before a release build.
+RELEASE_TEMP_ROOT_GLOBS = [
+    ".pyinstaller-tmp", ".pytest-tmp*", ".ui-tmp*", "tmp[a-z0-9]*", "tmp_*",
+    "sv*_*", "playwright-artifacts-*",
+    "_pyi_tmp", "_pw_tmp", "_appdata",
+] + UNPACK_DIR_GLOBS
+
+RELEASE_BUILD_DIRS = [
+    "build",
+    "reports",
+    ".release-smoke-backup",
+    "packaging/pyinstaller/build",
+    "packaging/pyinstaller/out",
+]
 
 # Filename globs for temp files (matched recursively).
 TEMP_FILE_GLOBS = ["*.o", "*.gch", "*.vcd", "*.fst", "*.pyc", "*.log", "*.vvp"]
@@ -122,6 +159,41 @@ def _dir_size(p: Path) -> int:
     return total
 
 
+def _is_unpack_dir_name(name: str) -> bool:
+    """True for onefile unpack / Verilator scratch directory basenames."""
+    return any(fnmatch.fnmatch(name, g) for g in UNPACK_DIR_GLOBS)
+
+
+def _scan_deliverable_temps(root: Path) -> list[Path]:
+    """Collect regenerable scratch subtrees inside ``deliverables/``.
+
+    Evidence files (json / log / vcd / svg / html / png / md) are never
+    touched; only known scratch container dirs and ``_MEI*`` unpack dirs are.
+    ``work`` is scratch only when it sits directly in a dated delivery dir
+    (``deliverables/software-company/<date>/work``), never elsewhere.
+    """
+    base = root / "deliverables"
+    if not base.is_dir():
+        return []
+    hits: list[Path] = []
+    for cur, dirs, _files in os.walk(base):
+        parent = Path(cur)
+        parts = parent.relative_to(root).as_posix().split("/")
+        keep: list[str] = []
+        for d in dirs:
+            is_delivery_work = (
+                d == "work" and len(parts) == 3
+                and parts[0] == "deliverables"
+                and parts[1] == "software-company"
+            )
+            if d in DELIVERABLE_SCRATCH_NAMES or is_delivery_work or _is_unpack_dir_name(d):
+                hits.append(parent / d)
+                continue
+            keep.append(d)
+        dirs[:] = keep
+    return hits
+
+
 def _rmtree(p: Path) -> None:
     def _onerror(func, path, _exc):
         # Windows: nested .git repos / read-only objects raise PermissionError.
@@ -173,6 +245,11 @@ def _scan(extra: list[str]) -> tuple[list[Path], list[Path]]:
             if any(fnmatch.fnmatch(d, g) for g in TEMP_DIR_GLOBS):
                 dir_hits.append(Path(root) / d)  # rmtree handles contents
                 continue
+            if rel_root == "." and any(
+                fnmatch.fnmatch(d, g) for g in ROOT_SCRATCH_GLOBS
+            ):
+                dir_hits.append(Path(root) / d)
+                continue
             kept.append(d)
         dirs[:] = kept
         for f in files:
@@ -182,7 +259,89 @@ def _scan(extra: list[str]) -> tuple[list[Path], list[Path]]:
         p = ROOT / s
         if p.is_file():
             file_hits.append(p)
+    # Regenerable scratch inside deliverables/ is cleaned too (evidence kept).
+    dir_hits.extend(_scan_deliverable_temps(ROOT))
     return dir_hits, file_hits
+
+
+def _rel(root: Path, p: Path) -> str:
+    return p.relative_to(root).as_posix()
+
+
+def _collect_release_temp(root: Path, now: float, min_age_s: float):
+    """Return (targets, skipped_fresh) for the pre-release clean pass."""
+    targets: list[Path] = []
+    skipped: list[str] = []
+    seen: set[str] = set()
+
+    def add(p: Path) -> None:
+        try:
+            rel = _rel(root, p)
+        except ValueError:
+            return
+        if rel in seen or not p.is_dir():
+            return
+        seen.add(rel)
+        try:
+            if now - p.stat().st_mtime < min_age_s:
+                skipped.append(rel)
+                return
+        except OSError:
+            return
+        targets.append(p)
+
+    try:
+        entries = list(os.scandir(root))
+    except OSError:
+        entries = []
+    for entry in entries:
+        if not entry.is_dir(follow_symlinks=False):
+            continue
+        if any(fnmatch.fnmatch(entry.name, g) for g in RELEASE_TEMP_ROOT_GLOBS):
+            add(Path(entry.path))
+    for rel_dir in RELEASE_BUILD_DIRS:
+        add(root / rel_dir)
+    for p in _scan_deliverable_temps(root):
+        add(p)
+    return targets, skipped
+
+
+def clean_release_temp(root: str | os.PathLike = ROOT,
+                       min_age_s: float = 0.0) -> dict:
+    """Delete stale project-local temp/build scratch before a release.
+
+    Removes only regenerable directories: root-level temp trees
+    (``.pytest-tmp*``, ``.pyinstaller-tmp``, random ``tmp*``/``sv*_*`` scratch),
+    stale build outputs (``build/``, ``packaging/pyinstaller/out/``) and
+    scratch inside ``deliverables/`` (``_pyi_tmp``, ``_pw_tmp``, ``_appdata``,
+    dated ``work/``, ``_MEI*`` unpack dirs). Published ``dist/`` exe and every
+    evidence file are never touched.
+
+    *min_age_s* skips directories modified within that many seconds (guard for
+    an unpack dir still held by a running exe). Locked files are tolerated and
+    reported under ``failed``; deletion never raises.
+    """
+    root_path = Path(root).resolve()
+    now = time.time()
+    targets, skipped = _collect_release_temp(root_path, now, min_age_s)
+    removed: list[str] = []
+    failed: list[str] = []
+    for p in targets:
+        rel = _rel(root_path, p)
+        try:
+            _rmtree(p)
+        except OSError as exc:
+            failed.append(f"{rel}: {exc}")
+            continue
+        if p.exists():
+            failed.append(f"{rel}: locked (still present)")
+        else:
+            removed.append(rel)
+    return {
+        "removed": removed,
+        "skipped_fresh": skipped,
+        "failed": failed,
+    }
 
 
 def main() -> int:

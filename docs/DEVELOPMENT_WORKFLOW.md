@@ -127,6 +127,14 @@ directory!` 且窗口版 exe 静默退出）。冒烟用例覆盖：bundle 内�
 与前端 JS 资源、前端 JS 语法、`tests/contract`。新 exe 全部 PASS 后才原子替换
 `dist/SystemVerilogStudio.exe` 并复验发布副本；失败则保留旧 exe 与失败报告。
 
+**发布前置 clean（自动）**：每次构建前先清掉旧临时文件——项目内 `.pytest-tmp*`、
+`.pyinstaller-tmp`、根目录 `tmp*/sv*_*` 草稿、旧 `build/` 与
+`packaging/pyinstaller/out/`，以及 `deliverables/` 下的可再生成 scratch
+（`_pyi_tmp` / `_pw_tmp` / `_appdata` / 日期目录 `work/` / `_MEI*` 解包目录，每个约
+100 MB）。`dist/` 发布 exe 与所有证据文件（json/log/vcd/svg/html/png/md）永不删除；
+仍被进程占用的目录跳过并记入报告 `clean.failed`。PyInstaller 同时带 `--clean`。
+需要跳过时加 `--no-clean`；清理结果写在报告的 `clean` 字段中。
+
 报告：`deliverables/release-smoke/latest.json` + 时间戳副本。
 除 git `post-commit` hook 外，WorkBuddy 定时任务每小时巡检一次未提交改动并触发
 `--on-change`，确保「改了代码但还没提交」也会被发布与冒烟。
@@ -139,6 +147,7 @@ directory!` 且窗口版 exe 静默退出）。冒烟用例覆盖：bundle 内�
 | 公共契约 | `make contract` | `contract`：`pytest tests/contract`（契约真相源守门） |
 | 全量测试 | `make test` | `test (py3.11/3.13)`：同 CI 过滤规则，输出 `reports/pytest.xml` |
 | GUI 人机流 | `make gui-test` | `gui-e2e`：真实服务 + Chromium（`tests/gui`） |
+| UI 截图检视 | `make ui-review`（`scripts/ui_review.py`） | 每次运行前自动清空 `deliverables/ui-review/`，抓取各界面截图 + 扁平 VSCode 主题审计（`report.json`），`tests/gui/test_vscode_theme.py` 同源 |
 | 覆盖率 | `make coverage`（默认 `COVERAGE_MIN=20`） | `coverage`：`scripts/coverage_report.py --html --min 20` |
 | 真实工程 E2E | `make e2e` | `real-project-e2e`：UART-UVM 编译/仿真/VCD/覆盖率 |
 | 源码自测 | `make selftest` | `uvm-selftest` 的基础；本地快速确认编译/仿真/重构链路 |
@@ -146,7 +155,7 @@ directory!` 且窗口版 exe 静默退出）。冒烟用例覆盖：bundle 内�
 | 性能基准 | `make benchmark` | 100k 行 SLA 门禁（nightly） |
 | 快速 CI 对齐 | `make ci-local` | `lint + contract + test + selftest` |
 | 完整 CI 对齐 | `make ci-full` | `ci-local + coverage + gui-test + benchmark` |
-| 清理临时文件 | `python scripts/clean_temp.py --execute` | 保护 `deliverables/`、`.git/`、`thirdparty/` |
+| 清理临时文件 | `python scripts/clean_temp.py --execute` | 保护证据文件与 `dist/`；`deliverables/` 下仅清 scratch（`_pyi_tmp`/`_pw_tmp`/`_appdata`/日期目录 `work/`/`_MEI*`） |
 
 > `COVERAGE_MIN=0 make coverage` 可在需要基线报告时跳过门禁；默认 20 与 CI 一致。
 
@@ -271,8 +280,8 @@ python scripts/release_selftest.py \
   --project <path-to-your-axi4-verification-project>
 ```
 
-发布前清理：`python scripts/clean_temp.py --execute`（保留 `deliverables/`、`dist/`、
-`.git/`、`svstudio/thirdparty/`）。
+发布前清理：`python scripts/clean_temp.py --execute`（`release_smoke.py` 构建前已自动
+执行同类 clean；保留证据文件、`dist/`、`.git/`、`svstudio/thirdparty/`）。
 
 ---
 

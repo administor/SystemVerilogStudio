@@ -46,6 +46,7 @@ timestamped sibling, so git hooks and scheduled automation can consume them.
 from __future__ import annotations
 
 import argparse
+import base64
 import datetime
 import hashlib
 import json
@@ -99,6 +100,59 @@ def project_python() -> str:
     return sys.executable
 
 
+def cleanup_unpack_dirs(tmp_dir: str, max_age_s: float = 3600.0) -> int:
+    """Prune stale onefile unpack dirs (``_MEI*``) from the project-local TMP.
+
+    Every frozen exe launch unpacks ~100 MB into TMP and leaves the directory
+    behind. An hourly smoke run therefore accumulates gigabytes until the
+    drive is full. Only dirs older than *max_age_s* are removed, so a running
+    exe's unpack directory is never disturbed.
+    """
+    if not os.path.isdir(tmp_dir):
+        return 0
+    now = time.time()
+    removed = 0
+    for name in os.listdir(tmp_dir):
+        if not name.startswith("_MEI"):
+            continue
+        path = os.path.join(tmp_dir, name)
+        try:
+            if not os.path.isdir(path) or now - os.path.getmtime(path) < max_age_s:
+                continue
+            shutil.rmtree(path, ignore_errors=True)
+            if not os.path.exists(path):
+                removed += 1
+        except OSError:
+            continue
+    return removed
+
+
+def prebuild_clean(root: Optional[str] = None, min_age_s: float = 0.0) -> Dict[str, Any]:
+    """Clean stale project-local temp/build scratch before a release.
+
+    Every frozen exe launch unpacks ~100 MB into TMP and leaves the ``_MEI*``
+    directory behind; the exe acceptance harnesses and pytest sessions also
+    leave per-run temp trees under ``.pytest-tmp*`` and
+    ``deliverables/.../_pyi_tmp``. Without a pre-build clean those accumulate
+    across releases (gigabytes of old files). Delegates to
+    ``scripts/clean_temp.clean_release_temp`` which only deletes regenerable
+    scratch and never touches ``dist/`` or evidence files.
+    """
+    scripts_dir = os.path.dirname(os.path.abspath(__file__))
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    import clean_temp
+    return clean_temp.clean_release_temp(root or ROOT, min_age_s=min_age_s)
+
+
+def build_command(run_dist_rel: str) -> List[str]:
+    """PyInstaller command for one release build (``--clean`` wipes cache)."""
+    return [
+        project_python(), "-m", "PyInstaller", SPEC,
+        "--noconfirm", "--clean", "--distpath", run_dist_rel,
+    ]
+
+
 def smoke_env() -> Dict[str, str]:
     """Environment shared by PyInstaller and every exe smoke case.
 
@@ -111,6 +165,7 @@ def smoke_env() -> Dict[str, str]:
     appdata = os.path.abspath(os.path.join(ROOT, LOCAL_APPDATA))
     os.makedirs(tmp, exist_ok=True)
     os.makedirs(appdata, exist_ok=True)
+    cleanup_unpack_dirs(tmp)
     env["TMP"] = tmp
     env["TEMP"] = tmp
     env["APPDATA"] = appdata
@@ -195,6 +250,52 @@ def collect_output(proc: subprocess.Popen) -> str:
         terminate_tree(proc)
         raw, _ = proc.communicate(timeout=5)
     return (raw or b"").decode("utf-8", "replace")
+
+
+def cleanup_app_windows(env: Dict[str, str]) -> int:
+    """Close chromeless app windows left behind by earlier smoke runs.
+
+    ``launch_app_window()`` spawns Edge with a dedicated profile. Windows can
+    reparent that browser process (or Edge restarts itself), so it is *not*
+    always in the exe's process tree and ``taskkill /T`` misses it, leaving an
+    orphan ``--app=http://127.0.0.1:<port>/`` window on screen after the smoke
+    test finishes.
+
+    Match strictly on both the smoke-specific profile directory and the
+    ``--app=http://127.0.0.1:`` flag, so a user's normal browser and any
+    manually launched IDE window (which uses the real %APPDATA%) are untouched.
+    Returns the number of browser processes terminated.
+    """
+    if os.name != "nt":
+        return 0
+    profile = os.path.abspath(os.path.join(env.get("APPDATA", ""),
+                                           "SVStudio", "app-window-profile"))
+    if not env.get("APPDATA") or not os.path.isdir(profile):
+        return 0
+    ps_literal = "'" + profile.replace("'", "''") + "'"
+    ps_script = (
+        "$p = " + ps_literal + "; "
+        "Get-CimInstance Win32_Process "
+        "-Filter \"Name='msedge.exe' OR Name='chrome.exe'\" | "
+        "Where-Object { $_.CommandLine -like ('*--user-data-dir=' + $p + '*') "
+        "-and $_.CommandLine -like '*--app=http://127.0.0.1:*' } | "
+        "ForEach-Object { Write-Output $_.ProcessId }"
+    )
+    encoded = base64.b64encode(ps_script.encode("utf-16-le")).decode("ascii")
+    rc, out = run_cmd(
+        ["powershell.exe", "-NoProfile", "-NonInteractive",
+         "-EncodedCommand", encoded],
+        timeout=30, env=env,
+    )
+    if rc != 0:
+        return 0
+    pids = [int(tok) for tok in out.split() if tok.strip().isdigit()]
+    for pid in pids:
+        subprocess.run(
+            ["taskkill", "/PID", str(pid), "/T", "/F"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False,
+        )
+    return len(pids)
 
 
 # ---------------------------------------------------------------------------
@@ -361,6 +462,7 @@ def case_double_click(exe: str, env: Dict[str, str]) -> Tuple[bool, str]:
         return ok, "\n".join(detail_lines)
     finally:
         terminate_tree(proc)
+        cleanup_app_windows(env)
 
 
 def case_headless_api(exe: str, env: Dict[str, str]) -> Tuple[bool, str]:
@@ -419,6 +521,8 @@ SMOKE_CASES: List[Tuple[str, Callable[[str, Dict[str, str]], Tuple[bool, str]]]]
 
 
 def run_suite(exe: str, env: Dict[str, str], *, quick: bool = False) -> List[Dict[str, Any]]:
+    # Clear orphans left by any interrupted/previous run before starting fresh.
+    cleanup_app_windows(env)
     results: List[Dict[str, Any]] = []
     for name, fn in SMOKE_CASES:
         if quick and name == "contract_tests":
@@ -487,6 +591,8 @@ def watch_loop(args: argparse.Namespace) -> int:
     pass_args = ["--force"]
     if args.quick:
         pass_args.append("--quick")
+    if args.no_clean:
+        pass_args.append("--no-clean")
     if args.report_dir != REPORT_DIR:
         pass_args += ["--report-dir", args.report_dir]
     try:
@@ -535,6 +641,8 @@ def main(argv=None) -> int:
                     help="build only when the source fingerprint changed (default)")
     ap.add_argument("--no-build", action="store_true", help="skip build, smoke current dist exe")
     ap.add_argument("--quick", action="store_true", help="skip pytest contract tests")
+    ap.add_argument("--no-clean", action="store_true",
+                    help="skip the pre-release clean of stale temp/unpack dirs")
     ap.add_argument("--watch", action="store_true",
                     help="stay alive and rebuild+smoke whenever source changes")
     ap.add_argument("--interval", type=float, default=15.0,
@@ -566,11 +674,27 @@ def main(argv=None) -> int:
         "fingerprint": fp,
         "changed_since_last_release": changed,
         "build": "skipped",
+        "clean": {"skipped": True},
         "published": False,
         "results": [],
         "all_pass": False,
     }
     try:
+        if not args.no_clean:
+            print("[release-smoke] pre-release clean (stale temp + unpack dirs) ...",
+                  flush=True)
+            try:
+                clean = prebuild_clean()
+            except Exception as exc:  # cleaning must never block a release
+                clean = {"error": f"{type(exc).__name__}: {exc}",
+                         "removed": [], "skipped_fresh": [], "failed": []}
+            report["clean"] = clean
+            for rel in clean.get("removed", []):
+                print(f"  [clean] removed {rel}", flush=True)
+            for rel in clean.get("failed", []):
+                print(f"  [clean] kept (locked) {rel}", flush=True)
+            print(f"[release-smoke] clean done: {len(clean.get('removed', []))} removed, "
+                  f"{len(clean.get('failed', []))} locked/skipped", flush=True)
         env = smoke_env()
         run_stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
         run_dist_rel = os.path.join("packaging", "pyinstaller", "out", run_stamp)
@@ -582,10 +706,7 @@ def main(argv=None) -> int:
             print("[release-smoke] building exe with PyInstaller ...", flush=True)
             # A dedicated dist dir per run avoids WinError 5 when Windows still
             # holds a handle on the previous run's exe moments after smoke.
-            cmd = [
-                project_python(), "-m", "PyInstaller", SPEC,
-                "--noconfirm", "--distpath", run_dist_rel,
-            ]
+            cmd = build_command(run_dist_rel)
             rc, out = run_cmd(cmd, timeout=1200, env=env)
             report["build"] = {
                 "cmd": " ".join(cmd), "exit_code": rc,

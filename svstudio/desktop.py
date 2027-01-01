@@ -76,6 +76,42 @@ class StudioApi:
     def __init__(self):
         self._pane_windows: dict[str, object] = {}
         self._pane_lock = threading.Lock()
+        self._maximized = False
+        self._pane_maximized: dict[str, bool] = {}
+
+    # --- window caption buttons (frameless titlebar, VS Code-style) -------
+    def window_minimize(self):
+        try:
+            import webview  # type: ignore
+
+            webview.windows[0].minimize()
+            return True
+        except Exception:
+            return False
+
+    def window_toggle_maximize(self):
+        try:
+            import webview  # type: ignore
+
+            window = webview.windows[0]
+            if self._maximized:
+                window.restore()
+                self._maximized = False
+            else:
+                window.maximize()
+                self._maximized = True
+            return True
+        except Exception:
+            return False
+
+    def window_close(self):
+        try:
+            import webview  # type: ignore
+
+            webview.windows[0].destroy()
+            return True
+        except Exception:
+            return False
 
     def pick_folder(self):
         try:
@@ -106,6 +142,11 @@ class StudioApi:
         ``guilib.create_window``; the WinForms backend marshals it onto the UI
         thread with ``Invoke``. No in-page DOM overlay is used.
 
+        The pane window is frameless like the main window: its flat VS
+        Code-style title bar (min/max/close + drag region) lives in
+        popout.html. ``js_api=self`` exposes the pane_window_* helpers (and
+        pick dialogs) to that page.
+
         Returns ``True`` on success so the frontend can report a real failure
         instead of silently degrading to a fake floating div.
         """
@@ -126,18 +167,76 @@ class StudioApi:
                 f"{title} — SystemVerilogStudio", url,
                 width=int(width), height=int(height),
                 min_size=(560, 360), text_select=True,
+                js_api=self, frameless=True, easy_drag=False,
             )
             with self._pane_lock:
                 self._pane_windows[pane] = window
+                self._pane_maximized[pane] = False
             return True
         except Exception:
             return False
+
+    # --- detached-pane caption buttons (frameless pane windows) ----------
+    # The pane page calls these with the pane id so we can target the right
+    # window (window.pywebview inside the child resolves to this same object).
+    def pane_window_minimize(self, pane):
+        try:
+            with self._pane_lock:
+                window = self._pane_windows.get(str(pane))
+            if window is None:
+                return False
+            window.minimize()
+            return True
+        except Exception:
+            return False
+
+    def pane_window_toggle_maximize(self, pane):
+        try:
+            key = str(pane)
+            with self._pane_lock:
+                window = self._pane_windows.get(key)
+                maximized = self._pane_maximized.get(key, False)
+            if window is None:
+                return False
+            if maximized:
+                window.restore()
+                now = False
+            else:
+                window.maximize()
+                now = True
+            with self._pane_lock:
+                self._pane_maximized[key] = now
+            return True
+        except Exception:
+            return False
+
+    def pick_project_file(self):
+        """Native open dialog filtered on *.svstudio project files.
+
+        Same cross-thread reasoning as ``pick_folder``: an owner-less
+        ``OpenFileDialog`` is safe to call from a js_api worker thread.
+        Returns the absolute path or None (cancelled / no native shell).
+        """
+        try:
+            import clr  # pythonnet, loaded by pywebview on Windows
+            clr.AddReference("System.Windows.Forms")
+            import System.Windows.Forms as WinForms
+
+            dlg = WinForms.OpenFileDialog()
+            dlg.Title = "打开项目 (SystemVerilogStudio .svstudio)"
+            dlg.Filter = "SVStudio 项目 (*.svstudio)|*.svstudio|所有文件 (*.*)|*."
+            if dlg.ShowDialog() == WinForms.DialogResult.OK:
+                return dlg.FileName
+        except Exception:
+            return None
+        return None
 
     def close_pane_window(self, pane):
         """Destroy the detached native window when its pane is docked back."""
         try:
             with self._pane_lock:
                 window = self._pane_windows.pop(str(pane), None)
+                self._pane_maximized.pop(str(pane), None)
             if window is None:
                 return False
             window.destroy()
@@ -247,9 +346,14 @@ def open_native_window(
     """
     import webview  # type: ignore
 
+    # Frameless + in-page caption buttons = a VS Code-style custom titlebar:
+    # min/max/close live in the web menubar row instead of an OS strip ABOVE
+    # the GUI. The #menubar element carries the `pywebview-drag-region` class,
+    # so the window is moved by dragging the menu bar; caption buttons call
+    # StudioApi.window_* via the js_api bridge.
     webview.create_window(
         title, url, width=width, height=height, min_size=(1024, 720),
-        js_api=StudioApi(),
+        js_api=StudioApi(), frameless=True, easy_drag=False,
     )
     webview.start()
     return True

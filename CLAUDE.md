@@ -148,7 +148,11 @@ guidelines by default**: full guide in `docs/ARCHITECTURE_GUIDELINES.md`, suppor
    `make_skip_deps`, `verilator_root`, `uvm_home`, `top`, `filelist`. Never re-run a full
    Verilator C++ compile unnecessarily; use the two-phase cache (`_build_signature` /
    `.svstudio_build_stamp.json`).
-9. **Cleanup**: never delete `deliverables/`, `.git/`, `svstudio/thirdparty/`;
-   use `python scripts/clean_temp.py --execute` for temp artifacts.
+9. **Cleanup**: never delete `deliverables/` evidence files, `.git/`,
+   `svstudio/thirdparty/`, or `dist/`; use `python scripts/clean_temp.py --execute`
+   for temp artifacts. `scripts/release_smoke.py` automatically runs the same
+   pre-release clean (`--no-clean` to skip) and passes `--clean` to PyInstaller;
+   regenerable scratch inside `deliverables/` (`_pyi_tmp`, `_pw_tmp`, `_appdata`,
+   dated `work/`, `_MEI*` unpack dirs) is removed while evidence files stay.
 10. **Git**: commit/push only when the user asks. Keep `CHANGELOG.md` updated for
     user-visible changes; update `README.md` when usage changes.

@@ -478,7 +478,7 @@ def main() -> int:
                    isinstance(chrome, dict) and chrome.get("cmdCenter") is True,
                    json.dumps(chrome))
         report.add("sidebar has collapsible view sections",
-                   isinstance(chrome, dict) and len(chrome.get("sections", [])) >= 3,
+                   isinstance(chrome, dict) and len(chrome.get("sections", [])) >= 2,
                    json.dumps((chrome or {}).get("sections")))
         report.add("activity bar has settings entry",
                    isinstance(chrome, dict) and chrome.get("gear") is True,
@@ -487,9 +487,10 @@ def main() -> int:
                    isinstance(chrome, dict) and chrome.get("overflowX", 999) <= 2,
                    json.dumps({"overflowX": (chrome or {}).get("overflowX")}))
 
-        # Sidebar section collapse is interactive.
+        # Sidebar section collapse is interactive ("files" section; the
+        # "Open Editors" section was deliberately removed from the explorer).
         collapse = cdp.evaluate("""(() => {
-          const t = document.querySelector('.sb-section[data-section="open-editors"] .sb-section-title');
+          const t = document.querySelector('.sb-section[data-section="files"] .sb-section-title');
           if (!t) return {ok:false};
           const body = t.parentNode.querySelector('.sb-section-body');
           const was = body.hidden; t.click(); const now = body.hidden;
@@ -544,7 +545,7 @@ def main() -> int:
                         title: document.getElementById('pw-title').textContent,
                         textLen: pre.textContent.length,
                         head: pre.textContent.slice(0, 60),
-                        hasDock: !!document.getElementById('pw-dock')};
+                        hasDock: !!document.getElementById('pw-more')};
                     }
                     await new Promise(r => setTimeout(r, 200));
                   }
@@ -552,7 +553,9 @@ def main() -> int:
                     body: (document.getElementById('pw-body')||{}).textContent};
                 })()""", await_promise=True)
                 if child_view and child_view.get("ok"):
-                    child_cdp.evaluate("document.getElementById('pw-dock').click()")
+                    # "…" menu -> 嵌回主窗口 (works in browser windows too)
+                    child_cdp.evaluate("document.getElementById('pw-more').click();"
+                                       "document.querySelector('.pane-menu .pane-menu-item').click()")
             except Exception as exc:
                 child_view = {"ok": False, "error": str(exc)}
             finally:
@@ -626,7 +629,7 @@ def main() -> int:
         try:
             with urllib.request.urlopen(base + "/popout.html?pane=log", timeout=10) as r:
                 pop_html = r.read().decode("utf-8", "replace")
-            pop_ok = ("<!DOCTYPE html>" in pop_html and "pw-dock" in pop_html
+            pop_ok = ("<!DOCTYPE html>" in pop_html and "pw-more" in pop_html
                       and "<script src=" not in pop_html and "http://" not in pop_html)
         except Exception as exc:
             pop_html, pop_ok = str(exc), False

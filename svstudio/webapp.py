@@ -1472,6 +1472,36 @@ class Handler(BaseHTTPRequestHandler):
             return (500, {"error": str(e)})
         return (200, {"saved": dest, "config": payload})
 
+    def _r_post_project_file(self, data):
+        """Read a .svstudio project file (JSON) from an arbitrary location.
+
+        Opening a project must work even when the project file lives OUTSIDE
+        the workspace it points to, so unlike /api/file this handler accepts
+        absolute paths — but ONLY for files with the .svstudio suffix and only
+        as a JSON reader, which keeps the surface tiny.
+        """
+        import json as _json
+
+        raw = str((data or {}).get("path") or "").strip()
+        if not raw.lower().endswith(".svstudio"):
+            return (400, {"error": "not a .svstudio project file"})
+        if os.path.isabs(raw):
+            full = norm_path(os.path.abspath(raw))
+        elif STATE.get("root"):
+            full = norm_path(os.path.abspath(os.path.join(STATE["root"], raw)))
+        else:
+            return (400, {"error": "no project open and path is not absolute"})
+        if not os.path.isfile(full):
+            return (404, {"error": "project file not found"})
+        try:
+            with open(full, encoding="utf-8") as fh:
+                payload = _json.load(fh)
+        except Exception as e:
+            return (500, {"error": "invalid project file: " + str(e)})
+        if not isinstance(payload, dict) or not payload.get("root"):
+            return (400, {"error": "project file missing root"})
+        return (200, {"ok": True, "path": full, "data": payload})
+
     # ---- built-in PUT route handlers (return (status, body[, ctype])) ----
     def _r_put_save(self, data):
         root = STATE.get("root")
@@ -1594,6 +1624,7 @@ _POST_ROUTES = {
     "/api/graph_after": ("project", "_r_post_graph_after"),
     "/api/undo": ("project", "_r_post_undo"),
     "/api/project_save": ("project", "_r_post_project_save"),
+    "/api/project_file": (None, "_r_post_project_file"),
     "/api/sync_snapshot": ("root", "_r_post_sync_snapshot"),
     "/api/pane/snapshot": (None, "_r_post_pane_snapshot"),
     "/api/pane/event": (None, "_r_post_pane_event"),

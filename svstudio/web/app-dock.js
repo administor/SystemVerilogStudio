@@ -97,33 +97,81 @@
     var bar = document.createElement("div");
     bar.className = "pane-tools";
     bar.setAttribute("data-pane-tools", rec.id);
+    // ONE "…" button instead of three icons: drag = tear the pane out into a
+    // real window (the top-right corner IS the drag handle), click = menu.
     bar.innerHTML =
-      '<span class="pane-grip" title="拖动我：拖出为独立窗口" aria-label="拖动拖出窗格">' +
-        '<span class="codicon codicon-gripper"></span></span>' +
-      '<button class="pane-btn pane-pop" type="button" title="弹出为独立窗口" aria-label="弹出为独立窗口">' +
-        '<span class="codicon codicon-open-preview"></span></button>' +
-      '<button class="pane-btn pane-dock" type="button" title="嵌回主窗口" aria-label="嵌回主窗口" hidden>' +
-        '<span class="codicon codicon-chrome-restore"></span></button>';
+      '<button class="pane-btn pane-more" type="button" title="窗格操作：拖动拖出为独立窗口" aria-label="窗格操作">' +
+        '<span class="codicon codicon-ellipsis"></span></button>';
     el.appendChild(bar);
     rec.bar = bar;
-
-    bar.querySelector(".pane-pop").onclick = function (e) {
-      e.stopPropagation(); pop(rec.id);
-    };
-    bar.querySelector(".pane-dock").onclick = function (e) {
-      e.stopPropagation(); dock(rec.id);
-    };
-    wireGrip(rec, bar.querySelector(".pane-grip"));
+    wireMore(rec, bar.querySelector(".pane-more"));
     setToolsState(rec);
   }
 
   function setToolsState(rec) {
     if (!rec.bar) return;
-    var out = !!rec.mode;
-    rec.bar.querySelector(".pane-pop").hidden = out;
-    rec.bar.querySelector(".pane-grip").hidden = out;
-    rec.bar.querySelector(".pane-dock").hidden = !out;
-    rec.el.classList.toggle("pane-detached", out);
+    rec.el.classList.toggle("pane-detached", !!rec.mode);
+  }
+
+  /* ---------- "…" button: drag = detach, click = pane menu --------------- */
+  var _paneMenuEl = null;
+  function closePaneMenu() {
+    if (_paneMenuEl) { _paneMenuEl.remove(); _paneMenuEl = null; }
+  }
+  function paneMenu(rec, btn) {
+    closePaneMenu();
+    var m = document.createElement("div");
+    m.className = "pane-menu";
+    m.innerHTML = rec.mode
+      ? '<div class="pane-menu-item" data-a="dock"><span class="codicon codicon-chrome-restore"></span> 嵌回主窗口</div>'
+      : '<div class="pane-menu-item" data-a="pop"><span class="codicon codicon-open-preview"></span> 弹出为独立窗口</div>';
+    document.body.appendChild(m);
+    var r = btn.getBoundingClientRect();
+    m.style.left = Math.max(4, Math.min(r.left, window.innerWidth - 190)) + "px";
+    m.style.top = (r.bottom + 4) + "px";
+    _paneMenuEl = m;
+    m.addEventListener("mousedown", function (e) { e.stopPropagation(); });
+    m.querySelector(".pane-menu-item").onclick = function () {
+      var a = this.getAttribute("data-a");
+      closePaneMenu();
+      if (a === "pop") pop(rec.id); else dock(rec.id);
+    };
+  }
+  document.addEventListener("mousedown", function (e) {
+    var inMenu = e.target && e.target.closest && e.target.closest(".pane-menu");
+    if (_paneMenuEl && !inMenu) closePaneMenu();
+  });
+
+  function wireMore(rec, btn) {
+    btn.addEventListener("mousedown", function (e) {
+      if (e.button !== 0) return;
+      e.preventDefault(); e.stopPropagation();
+      var sx = e.clientX, sy = e.clientY, moved = false, ghost = null;
+      function mv(ev) {
+        if (!moved && Math.abs(ev.clientX - sx) + Math.abs(ev.clientY - sy) > 8) {
+          moved = true;
+          ghost = document.createElement("div");
+          ghost.className = "pane-drag-ghost";
+          ghost.textContent = rec.title + " — 松开以拖出为独立窗口";
+          document.body.appendChild(ghost);
+          document.body.classList.add("dock-dragging");
+        }
+        if (ghost) {
+          ghost.style.left = (ev.clientX + 14) + "px";
+          ghost.style.top = (ev.clientY + 14) + "px";
+        }
+      }
+      function up(ev) {
+        document.removeEventListener("mousemove", mv);
+        document.removeEventListener("mouseup", up);
+        document.body.classList.remove("dock-dragging");
+        if (ghost) ghost.remove();
+        if (moved) pop(rec.id);
+        else paneMenu(rec, btn);
+      }
+      document.addEventListener("mousemove", mv);
+      document.addEventListener("mouseup", up);
+    });
   }
 
   /* ---------- placeholder ---------------------------------------------- */
@@ -323,42 +371,16 @@
     else if (d.type === "svstudio:dock") dock(d.pane);
   });
 
-  /* ---------- drag-out gesture on the pane grip ------------------------- */
-  function wireGrip(rec, grip) {
-    grip.addEventListener("mousedown", function (e) {
-      e.preventDefault(); e.stopPropagation();
-      var sx = e.clientX, sy = e.clientY, moved = false, ghost = null;
-      function mv(ev) {
-        if (!moved && Math.abs(ev.clientX - sx) + Math.abs(ev.clientY - sy) > 8) {
-          moved = true;
-          ghost = document.createElement("div");
-          ghost.className = "pane-drag-ghost";
-          ghost.textContent = rec.title + " — 松开以拖出为独立窗口";
-          document.body.appendChild(ghost);
-          document.body.classList.add("dock-dragging");
-        }
-        if (ghost) {
-          ghost.style.left = (ev.clientX + 14) + "px";
-          ghost.style.top = (ev.clientY + 14) + "px";
-        }
-      }
-      function up(ev) {
-        document.removeEventListener("mousemove", mv);
-        document.removeEventListener("mouseup", up);
-        document.body.classList.remove("dock-dragging");
-        if (ghost) ghost.remove();
-        if (moved) pop(rec.id);
-      }
-      document.addEventListener("mousemove", mv);
-      document.addEventListener("mouseup", up);
-    });
-  }
+  /* ---------- drag-out gesture lives on the "…" button (wireMore) ------- */
 
   /* ---------- VSCode UI wiring (command center, sections, gear) --------- */
   function wireUI() {
     var cc = document.getElementById("cmdCenter");
     if (cc && typeof window.openPalette === "function") {
       cc.onclick = function () { window.openPalette("cmd"); };
+      // The menubar is the pywebview drag region; keep clicks on the command
+      // center from starting a window drag.
+      cc.onmousedown = function (e) { e.stopPropagation(); };
     }
     var gear = document.getElementById("activityGear");
     if (gear) {
@@ -382,28 +404,8 @@
         sec.classList.toggle("collapsed", collapsed);
       });
     });
-    updateOpenEditors();
-    window.setInterval(updateOpenEditors, 1200);
-  }
-
-  function updateOpenEditors() {
-    var host = document.getElementById("sbOpenEditors");
-    if (!host) return;
-    var tabs = Array.prototype.slice.call(document.querySelectorAll("#editorTabs .tablabel"));
-    if (!tabs.length) {
-      if (host.dataset.nonempty === "1") {
-        host.innerHTML = '<div class="kv sb-empty">暂无打开的文件</div>';
-        host.dataset.nonempty = "";
-      }
-      return;
-    }
-    var sig = tabs.map(function (t) { return t.textContent; }).join("|");
-    if (host.dataset.sig === sig) return;
-    host.dataset.sig = sig; host.dataset.nonempty = "1";
-    host.innerHTML = tabs.map(function (t) {
-      return '<div class="sb-open-file"><span class="codicon codicon-file-code"></span>' +
-             escapeHtml(t.textContent) + '</div>';
-    }).join("");
+    // NOTE: the sidebar intentionally has no "Open Editors" section (only
+    // the folder tree + outline); updateOpenEditors was removed with it.
   }
 
   /* ---------- boot ------------------------------------------------------ */

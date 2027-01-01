@@ -84,18 +84,16 @@ function showComingSoon(msg) {
 // Keys MUST stay in sync with the buttons' data-menu in index.html.
 const MENUS = {
   project: [
+    { label: '新建文件', shortcut: 'Ctrl+N', action: 'newFile' },
+    { sep: true },
     { label: '打开文件', shortcut: 'Ctrl+O', action: 'openFile' },
     { label: '打开文件夹', shortcut: 'Ctrl+K O', action: 'openFolder' },
-    { label: '打开项目', shortcut: '', action: 'openProject' },
-    { sep: true },
+    { label: '打开项目…', shortcut: 'Ctrl+Shift+O', action: 'openProjectFile' },
     { label: '最近', shortcut: '', submenu: [], isRecent: true },
     { sep: true },
     { label: '保存', shortcut: 'Ctrl+S', action: 'save' },
-    { label: '保存全部', shortcut: 'Ctrl+Alt+S', action: 'saveAll' },
-    { label: '另存项目为', shortcut: '', action: 'saveProjectAs' },
+    { label: '保存项目…', shortcut: 'Ctrl+Alt+S', action: 'saveProjectStudio' },
     { sep: true },
-    { label: '关闭文件夹', shortcut: 'Ctrl+K F', action: 'closeFolder' },
-    { label: '关闭项目', shortcut: '', action: 'closeProject' },
     { label: '退出', shortcut: 'Alt+F4', action: 'exitApp' },
   ],
   code: [
@@ -119,21 +117,21 @@ const MENUS = {
     { label: '设计类图', shortcut: 'Ctrl+Shift+G', action: () => switchView('graph') },
     { label: '在项目中查找', shortcut: 'Ctrl+Shift+F', action: () => switchView('search') },
     { sep: true },
-    { label: '智能重构', shortcut: '', action: () => switchView('recommend') },
-    { label: '重构历史', shortcut: '', action: () => { togglePanel(true); switchPanelTab('history'); } },
+    { label: '智能重构', shortcut: 'Ctrl+Shift+A', action: () => switchView('recommend') },
+    { label: '重构历史', shortcut: 'Ctrl+Alt+H', action: () => { togglePanel(true); switchPanelTab('history'); } },
   ],
   verify: [
     { label: 'Autorun', shortcut: 'Ctrl+Shift+R', action: 'autorun' },
     { sep: true },
-    { label: '提取模块…', shortcut: '', action: 'extractModule' },
-    { label: '提取端口…', shortcut: '', action: 'extractPort' },
+    { label: '提取模块…', shortcut: 'Ctrl+Shift+X', action: 'extractModule' },
+    { label: '提取端口…', shortcut: 'Ctrl+Shift+T', action: 'extractPort' },
     { sep: true },
     { label: '编译 (Compile)', shortcut: 'Ctrl+Shift+B', action: 'runCompile' },
     { label: '仿真 (Simulate)', shortcut: 'F5', action: 'runSimulate' },
     { label: '运行 (Run)', shortcut: 'Ctrl+Shift+U', action: 'runAll' },
     { label: '停止', shortcut: 'Shift+F5', action: 'runStop' },
     { label: '静态检查 (Lint)', shortcut: 'Ctrl+Shift+L', action: 'runLint' },
-    { label: '详细编译日志 (Verbose)', shortcut: '', action: 'toggleVerboseLog' },
+    { label: '详细编译日志 (Verbose)', shortcut: 'Ctrl+Alt+L', action: 'toggleVerboseLog' },
     { sep: true },
     { label: '仿真配置...', shortcut: '', submenu: [
       { label: '仿真器选择', shortcut: '', action: 'runConfigSimulator' },
@@ -162,19 +160,19 @@ const MENUS = {
     { label: '覆盖率报告', shortcut: '', action: 'openCoverage' },
   ],
   debug: [
-    { label: '波形调试', shortcut: '', action: 'debugWaveform' },
+    { label: '波形调试', shortcut: 'Alt+W', action: 'debugWaveform' },
   ],
   collaborate: [
     { label: 'Git', shortcut: '', submenu: [
-      { label: '查看更改 (Diff)', shortcut: '', action: 'gitShowChanges' },
-      { label: '提交', shortcut: '', action: 'gitCommit' },
-      { label: '推送/拉取', shortcut: '', action: 'gitPushPull' },
-      { label: '分支管理', shortcut: '', action: 'gitBranch' },
+      { label: '查看更改 (Diff)', shortcut: 'Ctrl+Alt+D', action: 'gitShowChanges' },
+      { label: '提交', shortcut: 'Ctrl+Alt+C', action: 'gitCommit' },
+      { label: '推送/拉取', shortcut: 'Ctrl+Alt+P', action: 'gitPushPull' },
+      { label: '分支管理', shortcut: 'Ctrl+Alt+B', action: 'gitBranch' },
     ]},
     { sep: true },
-    { label: '同步云端', shortcut: '', action: 'syncCloud' },
+    { label: '同步云端', shortcut: 'Ctrl+Alt+Y', action: 'syncCloud' },
     { sep: true },
-    { label: '打开 AI 聊天', shortcut: '', action: 'openAIChat' },
+    { label: '打开 AI 聊天', shortcut: 'Ctrl+Alt+A', action: 'openAIChat' },
   ],
   ui: [
     { label: '资源管理器', shortcut: 'Ctrl+B', action: 'toggleSidebar' },
@@ -188,16 +186,89 @@ const MENUS = {
     ]},
   ],
   help: [
+    { label: '键盘快捷方式', shortcut: 'Ctrl+K Ctrl+S', action: 'keyboardShortcuts' },
     { label: '快捷键参考', shortcut: '', action: 'showShortcuts' },
     { label: '使用说明', shortcut: '', action: () => window.open('/') },
     { sep: true },
-    { label: '外观设置…', shortcut: '', action: () => openAppearanceDialog() },
+    { label: '外观设置…', shortcut: 'Ctrl+,', action: () => openAppearanceDialog() },
     { sep: true },
     { label: '关于 SystemVerilogStudio', shortcut: '', action: 'showAbout' },
     { label: '报告问题', shortcut: '', action: () => window.open('https://github.com/issues') },
     { label: '检查更新', shortcut: '', action: 'checkUpdate' },
   ],
 };
+
+/* ---------------- Editable keyboard shortcuts (VS Code-style) ----------------
+ * Every MENUS command gets a stable id; overrides live in localStorage and are
+ * applied to both the menu display and the global key dispatcher. Chords such
+ * as "Ctrl+K O" are supported (prefix chord + second keystroke). */
+const KB_STORE_KEY = 'svstudio.keybindings.v1';
+const COMMANDS = [];
+(function indexCommands() {
+  const walk = (items, menuKey, path) => {
+    (items || []).forEach((item, idx) => {
+      if (item.sep) return;
+      const id = (typeof item.action === 'string')
+        ? 'act:' + item.action
+        : 'menu:' + menuKey + ':' + path + idx + ':' + item.label;
+      item._kbId = id;
+      COMMANDS.push({ id, menuKey, item });
+      if (item.submenu) walk(item.submenu, menuKey, path + idx + '>');
+    });
+  };
+  Object.keys(MENUS).forEach(k => walk(MENUS[k], k, ''));
+})();
+
+function loadKeybindOverrides() {
+  try { return JSON.parse(localStorage.getItem(KB_STORE_KEY) || '{}') || {}; }
+  catch (_) { return {}; }
+}
+let _kbOverrides = loadKeybindOverrides();
+function saveKeybindOverrides() {
+  try { localStorage.setItem(KB_STORE_KEY, JSON.stringify(_kbOverrides)); } catch (_) {}
+}
+function getShortcut(item) {
+  if (item && item._kbId && _kbOverrides[item._kbId]) return _kbOverrides[item._kbId];
+  return (item && item.shortcut) || '';
+}
+function normCombo(s) {
+  return String(s).split('+')
+    .map(p => p.length === 1 ? p.toUpperCase() : p).join('+');
+}
+function normChords(sc) {
+  return String(sc).trim().split(/\s+/).map(normCombo).join(' ');
+}
+function comboFromEvent(e) {
+  const parts = [];
+  if (e.ctrlKey) parts.push('Ctrl');
+  if (e.altKey) parts.push('Alt');
+  if (e.shiftKey) parts.push('Shift');
+  if (e.metaKey) parts.push('Cmd');
+  let key = e.key;
+  if (key === ' ') key = 'Space';
+  else if (key.length === 1) key = key.toUpperCase();
+  parts.push(key);
+  return normCombo(parts.join('+'));
+}
+let _kbMap = new Map(); // 'ctrl+k o' -> command entry
+function rebuildKbMap() {
+  _kbMap = new Map();
+  COMMANDS.forEach(c => {
+    const sc = getShortcut(c.item);
+    if (!sc) return;
+    const key = normChords(sc);
+    if (!_kbMap.has(key)) _kbMap.set(key, c);
+  });
+}
+rebuildKbMap();
+let _kbChord = { prefix: '', until: 0 };
+function runCommand(cmd) {
+  if (!cmd) return;
+  const item = cmd.item;
+  closeAllMenus();
+  if (typeof item.action === 'function') item.action();
+  else if (typeof item.action === 'string') handleMenuAction(item.action);
+}
 
 /* ---------------- API ---------------- */
 // All API calls are prefixed with API_BASE so the same frontend can target a
@@ -1461,6 +1532,58 @@ document.addEventListener("DOMContentLoaded", async () => {
   applyVimFromSettings();
   try {
   $$("#activitybar .act").forEach((b) => (b.onclick = () => { if (b.dataset.view === "chat") toggleChatPanel(); else switchView(b.dataset.view); }));
+  // Right-click an activity-bar icon to show/hide views (VS Code-style).
+  // Visibility persists in localStorage; the gear entry stays untouchable.
+  const AB_KEY = 'svstudio.activitybar.v1';
+  const abHiddenSet = () => {
+    try { return new Set(JSON.parse(localStorage.getItem(AB_KEY) || '[]')); }
+    catch (_) { return new Set(); }
+  };
+  function applyActivityVisibility() {
+    const hidden = abHiddenSet();
+    const acts = $$('#activitybar .act');
+    acts.forEach((b) => { b.style.display = hidden.has(b.dataset.view) ? 'none' : ''; });
+    // Never leave the bar completely empty — restore everything instead.
+    if (hidden.size && !acts.some((b) => b.style.display !== 'none')) {
+      try { localStorage.removeItem(AB_KEY); } catch (_) {}
+      acts.forEach((b) => { b.style.display = ''; });
+    }
+  }
+  function activityBarCtx(e) {
+    const m = $("#ctxmenu");
+    const hidden = abHiddenSet();
+    const acts = $$('#activitybar .act');
+    m.innerHTML = acts.map((b) => {
+      const off = hidden.has(b.dataset.view);
+      return '<div class="ctxitem" data-view="' + esc(b.dataset.view) + '">' +
+        '<span class="codicon ' + (off ? 'codicon-hide' : 'codicon-eye') + '"></span> ' +
+        esc(b.title.split(' (')[0] || b.dataset.view) +
+        ' <span style="float:right;color:#888">' + (off ? '隐藏' : '显示') + '</span></div>';
+    }).join('') +
+      '<div class="ctxitem" data-a="__reset"><span class="codicon codicon-refresh"></span> 全部显示</div>';
+    showCtx(m, e);
+    $$("#ctxmenu .ctxitem").forEach((it) => it.onclick = () => {
+      hideCtx();
+      if (it.dataset.a === '__reset') {
+        try { localStorage.removeItem(AB_KEY); } catch (_) {}
+      } else {
+        const s = abHiddenSet();
+        const v = it.dataset.view;
+        if (s.has(v)) { s.delete(v); setStatus(t('已显示：{0}', v), true); }
+        else { s.add(v); setStatus(t('已隐藏：{0}', v), true); }
+        try { localStorage.setItem(AB_KEY, JSON.stringify([...s])); } catch (_) {}
+      }
+      applyActivityVisibility();
+    });
+  }
+  const abar = $("#activitybar");
+  if (abar) {
+    abar.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      activityBarCtx(e);
+    });
+  }
+  applyActivityVisibility();
   $("#panelClose").onclick = () => togglePanel(false);
   $$(".ptab").forEach((t) => (t.onclick = () => switchPanelTab(t.dataset.ptab)));
     // Language quick-switch + quick actions (status bar / welcome tiles)
@@ -1502,15 +1625,45 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   document.addEventListener("keydown", (e) => {
     const k = e.key.toLowerCase();
-    if ((e.ctrlKey || e.metaKey) && k === "p") { e.preventDefault(); openPalette("file"); }
-    else if ((e.ctrlKey || e.metaKey) && e.shiftKey && (k === "p" || e.key === "P")) { e.preventDefault(); openPalette("cmd"); }
-    else if ((e.ctrlKey || e.metaKey) && e.shiftKey && k === "e") { e.preventDefault(); openExplorer(); }
-    else if ((e.ctrlKey || e.metaKey) && e.shiftKey && k === "m") { e.preventDefault(); switchView("metrics"); }
-    else if ((e.ctrlKey || e.metaKey) && e.shiftKey && k === "g") { e.preventDefault(); switchView("graph"); }
-    else if ((e.ctrlKey || e.metaKey) && e.shiftKey && k === "b") { e.preventDefault(); doRunCompile(); }
-    else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && k === "b") { e.preventDefault(); const p = $("#primarySidebar"); const hidden = p.style.display === "none"; p.style.display = hidden ? "flex" : "none"; $("#sbResizer").style.display = hidden ? "block" : "none"; }
-    else if (k === "f2") { e.preventDefault(); doRename(); }
-    else if ((e.ctrlKey || e.metaKey) && e.altKey && k === "v") { e.preventDefault(); toggleVim(); }
+    const combo = comboFromEvent(e);
+    const tag = ((e.target && e.target.tagName) || "").toLowerCase();
+    const inText = tag === "input" || tag === "textarea" ||
+      !!(e.target && e.target.isContentEditable);
+    // Editor-level bindings that are not menu commands.
+    if (k === "f2") { e.preventDefault(); doRename(); return; }
+    // Escape closes any open menu / context menu (and cancels a chord wait).
+    if (k === "escape") {
+      _kbChord = { prefix: "", until: 0 };
+      closeAllMenus();
+      hideCtx();
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && k === "p" && !e.shiftKey && !e.altKey) {
+      e.preventDefault(); openPalette("file"); return;
+    }
+    // Chord continuation (e.g. Ctrl+K, then O / Ctrl+S).
+    if (_kbChord.prefix) {
+      const full = _kbChord.prefix + " " + combo;
+      _kbChord = { prefix: "", until: 0 };
+      if (_kbMap.has(full)) { e.preventDefault(); runCommand(_kbMap.get(full)); return; }
+      // Unknown continuation: fall through to single-combo handling below.
+    }
+    const withModifier = e.ctrlKey || e.altKey || e.metaKey;
+    if (_kbMap.has(combo) && (!inText || withModifier)) {
+      e.preventDefault(); runCommand(_kbMap.get(combo)); return;
+    }
+    // Chord prefix? (first chord of a multi-chord binding)
+    if (!inText || withModifier) {
+      for (const key of _kbMap.keys()) {
+        const parts = key.split(" ");
+        if (parts.length > 1 && parts[0] === combo) {
+          e.preventDefault();
+          _kbChord = { prefix: combo, until: Date.now() + 2500 };
+          setStatus("(" + combo + ") " + t('等待第二个按键…'));
+          return;
+        }
+      }
+    }
   });
 
   setStatus("就绪");
@@ -1601,6 +1754,9 @@ function renderMenuBar() {
   const btns = $$('#menubar .menu-btn');
   console.log('renderMenuBar: found', btns.length, 'menu buttons');
   btns.forEach(btn => {
+    // The menubar is the pywebview drag region: menu buttons must not start a
+    // window drag, so stop mousedown propagation before it reaches the body.
+    btn.onmousedown = (e) => e.stopPropagation();
     btn.onclick = (e) => { e.stopPropagation(); toggleMenu(btn.dataset.menu); };
   });
 }
@@ -1616,8 +1772,8 @@ function renderMenuItems(items, parent) {
     } else if (item.submenu) {
       const arrow = document.createElement('span'); arrow.className = 'codicon codicon-chevron-right subarrow'; el.appendChild(arrow);
       const sub = document.createElement('div'); sub.className = 'menu-submenu'; renderMenuItems(item.submenu, sub); el.appendChild(sub);
-    } else if (item.shortcut) {
-      const sc = document.createElement('span'); sc.className = 'shortcut'; sc.textContent = item.shortcut; el.appendChild(sc);
+    } else if (getShortcut(item)) {
+      const sc = document.createElement('span'); sc.className = 'shortcut'; sc.textContent = getShortcut(item); el.appendChild(sc);
     }
     el.onclick = (e) => { e.stopPropagation(); if (item.disabled) return; closeAllMenus(); if (typeof item.action === 'function') item.action(); else if (typeof item.action === 'string') handleMenuAction(item.action); };
     parent.appendChild(el);
@@ -1647,9 +1803,14 @@ function closeAllMenus() { $$('.menu-dropdown').forEach(d => d.style.display = '
 
 function handleMenuAction(action) {
   switch (action) {
+    case 'newFile': doNewFile(); break;
+    case 'keyboardShortcuts': showKeybindingsEditor(); break;
     case 'openFile': $('#hiddenFileInput').click(); break;
     case 'openFolder': chooseProject(); break;
-    case 'save': doSaveCurrent(); break;
+    case 'openProjectFile': doOpenProjectFile(); break;
+    // Ctrl+S / 文件 > 保存：有活动文件时保存文件，否则保存项目 (.svstudio)。
+    case 'save': (State.activePath ? doSaveCurrent() : doSaveProjectStudio()); break;
+    case 'saveProjectStudio': doSaveProjectStudio(); break;
     case 'saveAll': doSaveAll(); break;
     case 'closeFolder': doCloseFolder(); break;
     case 'closeProject': doCloseProject(); break;
@@ -2193,6 +2354,91 @@ async function doSaveProjectAs() {
       setStatus('另存失败: ' + e.message, false);
     }
   };
+}
+
+/* ---------------- .svstudio project files ----------------
+ * A project is a small JSON file with the ".svstudio" extension that captures
+ * the workspace: root folder, open files (project-relative) and the active
+ * tab. Saving goes through PUT /api/save (root-relative, path-guarded);
+ * opening uses POST /api/project_file, which may read from ANY location so a
+ * project file can live outside the workspace it points to. */
+function svstudioPayload() {
+  return {
+    svstudio: 1,
+    root: State.root || '',
+    name: State.root ? basename(State.root) : '',
+    savedAt: new Date().toISOString(),
+    openFiles: Array.from(State.models.keys()),
+    activeFile: State.activePath || '',
+  };
+}
+
+async function doSaveProjectStudio() {
+  if (!State.root) { setStatus('请先打开一个项目再保存', false); return; }
+  const old = document.getElementById('menuDialog');
+  if (old) old.remove();
+  const d = document.createElement('div'); d.id = 'menuDialog'; d.className = 'modal menu-dialog';
+  d.innerHTML = '<div class="palette-box" style="max-width:520px;padding:20px">'
+    + '<h3 style="margin:0 0 12px;color:#fff;font-weight:400">保存项目 (.svstudio)</h3>'
+    + '<label style="color:#bbb">文件名（保存在项目根目录）</label>'
+    + '<input id="spName" value="' + esc(basename(State.root)) + '.svstudio" style="width:100%;margin-top:6px;padding:6px;background:#1e1e1e;color:#fff;border:1px solid #444"/>'
+    + '<p style="color:#888;margin-top:8px;font-size:12px">保存根目录、打开的文件与活动标签页；缺少 .svstudio 后缀时会自动补上。</p>'
+    + '<div style="margin-top:16px;text-align:right">'
+    + '<button class="welcome-btn" id="spCancel" style="background:#333;margin-right:8px">取消</button>'
+    + '<button class="welcome-btn" id="spOk">保存</button></div></div>';
+  document.body.appendChild(d);
+  const input = d.querySelector('#spName');
+  input.focus(); input.select();
+  const submit = async () => {
+    let name = (input.value || '').trim();
+    if (!name) return;
+    if (!/\.svstudio$/i.test(name)) name += '.svstudio';
+    try {
+      await apiPut('/api/save', { path: name, content: JSON.stringify(svstudioPayload(), null, 2) });
+      setStatus('项目已保存：' + name, true);
+      d.remove();
+    } catch (e) { setStatus('保存项目失败: ' + e.message, false); }
+  };
+  d.querySelector('#spCancel').onclick = () => d.remove();
+  d.onclick = (e) => { if (e.target === d) d.remove(); };
+  d.querySelector('#spOk').onclick = submit;
+  input.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); submit(); } };
+}
+
+async function doOpenProjectFile() {
+  // 1) Native shell: real Windows file dialog filtered on *.svstudio.
+  let path = null;
+  try {
+    if (window.pywebview && window.pywebview.api &&
+        typeof window.pywebview.api.pick_project_file === 'function') {
+      path = await window.pywebview.api.pick_project_file();
+    }
+  } catch (_) { /* fall through */ }
+  // 2) Browser / CDP fallback: manual absolute path prompt.
+  if (!path) {
+    path = window.prompt(t('请输入 .svstudio 项目文件的绝对路径：'), '');
+    if (path) path = path.trim();
+  }
+  if (!path) return;
+  try {
+    const r = await apiPost('/api/project_file', { path });
+    const data = (r && r.data) || {};
+    if (!data.root) throw new Error('项目文件缺少根目录字段');
+    if (data.root !== State.root) {
+      await openProject(data.root);
+    }
+    // Restore the recorded tabs (relative paths); skip missing files quietly.
+    for (const p of (data.openFiles || [])) {
+      try { if (!State.models.has(p)) await openFile(p); } catch (_) {}
+    }
+    if (data.activeFile) {
+      try { await openFile(data.activeFile); } catch (_) {}
+    }
+    showEditor();
+    setStatus(t('已打开项目：{0}', data.name || basename(data.root)), true);
+  } catch (e) {
+    setStatus('打开项目失败：' + e.message, false);
+  }
 }
 
 async function doSyncCloud() {
@@ -3107,6 +3353,118 @@ function populateRecentSubmenu() {
 }
 
 /* ============ Dialogs ============ */
+// VS Code-style "File > New File": an untitled scratch buffer in the editor.
+let _untitledCount = 0;
+async function doNewFile() {
+  await initMonaco();
+  _untitledCount++;
+  const path = 'Untitled-' + _untitledCount;
+  const model = monaco.editor.createModel('', 'systemverilog');
+  model.onDidChangeContent(() => { State.dirty.add(path); updateTabLabel(path); });
+  State.models.set(path, model);
+  addTab(path);
+  setActiveTab(path);
+  showEditor();
+}
+
+// Native window caption buttons (min/max/close) — only shown inside the
+// frameless pywebview shell; the browser / Edge app window keeps its OS frame.
+function setupWindowControls() {
+  const box = document.getElementById('winControls');
+  if (!box) return;
+  const api = (window.pywebview && window.pywebview.api) || null;
+  if (!api || typeof api.window_minimize !== 'function') return;
+  box.hidden = false;
+  const stop = (fn) => (e) => { e.preventDefault(); e.stopPropagation(); fn(); };
+  ['#winMin', '#winMax', '#winClose'].forEach(sel => {
+    const btn = $(sel);
+    // Keep caption-button presses out of the menubar drag region.
+    btn.addEventListener('mousedown', (e) => e.stopPropagation());
+  });
+  $('#winMin').onclick = stop(() => api.window_minimize());
+  $('#winMax').onclick = stop(() => api.window_toggle_maximize());
+  $('#winClose').onclick = stop(() => api.window_close());
+}
+if (typeof window !== 'undefined') {
+  if (window.pywebview && window.pywebview.api) setupWindowControls();
+  else window.addEventListener('pywebviewready', setupWindowControls);
+}
+
+// VS Code-style editable Keyboard Shortcuts UI: click a binding, press the new
+// key, done. Overrides persist in localStorage and drive both the menus and
+// the global dispatcher.
+function showKeybindingsEditor() {
+  const old = document.getElementById('menuDialog');
+  if (old) old.remove();
+  const d = document.createElement('div');
+  d.id = 'menuDialog';
+  d.className = 'modal menu-dialog';
+
+  const render = () => {
+    const rows = COMMANDS.filter(c => c.item.shortcut || _kbOverrides[c.id]);
+    let h = '<div style="padding:14px 16px 8px"><h2 style="margin:0;color:#fff">' +
+      t('键盘快捷方式') + '</h2><p style="margin:6px 0 0;color:#999;font-size:12px">' +
+      t('点击快捷键，然后按下新的组合键。更改保存在本机。') + '</p></div>' +
+      '<div style="max-height:380px;overflow-y:auto;padding:0 16px"><table style="width:100%;border-collapse:collapse">';
+    rows.forEach(c => {
+      const binding = getShortcut(c.item) || '—';
+      h += '<tr data-kb-row="' + c.id + '">' +
+        '<td style="padding:5px 10px;color:#ccc">' + t(c.item.label) + '</td>' +
+        '<td style="padding:5px 10px;text-align:right"><span class="kb-bind" data-kb-id="' + c.id + '" ' +
+        'style="cursor:pointer;font-family:monospace;color:#9cdcfe;background:#333;padding:2px 8px;border-radius:2px">' +
+        binding + '</span></td>' +
+        '<td style="padding:5px 4px"><button class="kb-reset" data-kb-id="' + c.id + '" title="' +
+        t('重置为默认') + '" style="background:none;border:none;color:#888;cursor:pointer">↺</button></td></tr>';
+    });
+    h += '</table></div><div style="text-align:center;padding:10px 16px 14px">' +
+      '<button id="kbClose" style="padding:6px 24px;background:#0e639c;color:#fff;border:none;border-radius:2px;cursor:pointer">' +
+      t('关闭') + '</button></div>';
+    d.innerHTML = '<div class="palette-box" style="max-width:620px;padding:0">' + h + '</div>';
+
+    d.querySelectorAll('.kb-bind').forEach(el => {
+      el.onclick = (e) => { e.stopPropagation(); recordBinding(el); };
+    });
+    d.querySelectorAll('.kb-reset').forEach(el => {
+      el.onclick = (e) => {
+        e.stopPropagation();
+        delete _kbOverrides[el.dataset.kbId];
+        saveKeybindOverrides(); rebuildKbMap(); renderMenuBar(); render();
+      };
+    });
+    d.querySelector('#kbClose').onclick = () => { cleanup(); d.remove(); };
+  };
+
+  const cleanup = () => document.removeEventListener('keydown', _onRecordKey, true);
+
+  const _onRecordKey = (e) => {
+    if (!document.querySelector('.kb-bind.kb-recording')) return;
+    e.preventDefault(); e.stopPropagation();
+    if (e.key === 'Escape') { render(); return; }
+    if (['Control', 'Shift', 'Alt', 'Meta'].includes(e.key)) return; // wait for the real key
+    const combo = comboFromEvent(e);
+    const target = document.querySelector('.kb-bind.kb-recording');
+    const id = target && target.dataset.kbId;
+    // VS Code behavior: the new binding takes the key away from any other command.
+    Object.keys(_kbOverrides).forEach(k => { if (_kbOverrides[k] === combo && k !== id) delete _kbOverrides[k]; });
+    const cmd = COMMANDS.find(c => c.id === id);
+    if (cmd && cmd.item.shortcut === combo) delete _kbOverrides[id]; // same as default
+    else _kbOverrides[id] = combo;
+    saveKeybindOverrides(); rebuildKbMap(); renderMenuBar();
+    render();
+  };
+
+  function recordBinding(cell) {
+    document.querySelectorAll('.kb-bind.kb-recording').forEach(el => el.classList.remove('kb-recording'));
+    cell.classList.add('kb-recording');
+    cell.textContent = t('按下按键…');
+  }
+
+  document.addEventListener('keydown', _onRecordKey, true);
+  d.onclick = (e) => { if (e.target === d) { cleanup(); d.remove(); } };
+  render();
+  document.body.appendChild(d);
+}
+
 function showShortcutsDialog() {
   const sc = [
     ['Ctrl+O','打开文件'],['Ctrl+K Ctrl+O','打开文件夹'],['Ctrl+S','保存'],

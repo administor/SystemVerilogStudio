@@ -93,11 +93,23 @@ def studio_server(browser):
         pytest.skip(f"failed to stage demo copy: {exc}")
 
     port = _free_port()
+    # Sandboxed environments may deny writes to the real %APPDATA% and system
+    # Temp (settings.json persistence, Chromium profile). Point TMP/TEMP/APPDATA
+    # at the per-session staging dir so the IDE subprocess stays writable and
+    # never touches user data — same policy as scripts/release_smoke.py.
+    env = os.environ.copy()
+    appdata = tmp_root / "appdata"
+    tmpdir = tmp_root / "tmp"
+    appdata.mkdir(exist_ok=True)
+    tmpdir.mkdir(exist_ok=True)
+    env["APPDATA"] = str(appdata)
+    env["TMP"] = str(tmpdir)
+    env["TEMP"] = str(tmpdir)
     proc = subprocess.Popen(
         [sys.executable, "-m", "svstudio.cli", "web",
          "--root", str(served), "--port", str(port)],
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-        text=True,
+        text=True, env=env,
     )
     base = f"http://127.0.0.1:{port}"
 

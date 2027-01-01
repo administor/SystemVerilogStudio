@@ -402,7 +402,6 @@ body.resizing, body.resizing * { cursor: inherit !important; user-select: none !
 .menu-btn.active { background: #094771; border-bottom: 2px solid #007fd4; color: #fff; }
 /* Right-align the persistent 界面/帮助 group so business-scenario menus stay left */
 .menu-btn.menu-right { margin-left: auto; }
-.menu-title-right { padding: 0 12px; color: #888; font-size: 12px; white-space: nowrap; }
 .menu-dropdowns { position: relative; z-index: 101; height: 0; overflow: visible; }
 .menu-dropdown { position: absolute; top: 0; left: 0; background: #252526; border: 1px solid #3c3c3c; box-shadow: 0 4px 12px rgba(0,0,0,0.4); min-width: 260px; padding: 4px 0; z-index: 150; }
 .menu-item { display: flex; align-items: center; padding: 4px 24px 4px 16px; color: #ccc; font-size: 13px; cursor: pointer; position: relative; }

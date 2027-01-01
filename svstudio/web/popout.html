@@ -19,23 +19,35 @@
   <link rel="stylesheet" href="vendor/codicons/codicon.css" />
   <link rel="stylesheet" href="styles.css" />
   <link rel="stylesheet" href="dock.css" />
+  <link rel="stylesheet" href="theme.css" />
   <style>
     html, body { height: 100%; margin: 0; overflow: hidden; }
     body { display: flex; flex-direction: column; background: var(--bg-editor); color: var(--fg); }
+    /* Flat VS Code-style title bar: drag region + caption buttons, same
+       visual language as the main window (no gradients, 0 radius). */
     #pw-bar {
-      height: 36px; flex: 0 0 auto; display: flex; align-items: center; gap: 8px;
-      padding: 0 10px; background: var(--bg-titlebar); border-bottom: 1px solid #2b2b2b;
+      height: 35px; flex: 0 0 auto; display: flex; align-items: center; gap: 8px;
+      padding: 0 0 0 12px; background: var(--bg-titlebar); border-bottom: 1px solid #2b2b2b;
       font-size: 12px; user-select: none;
     }
-    #pw-bar .pw-title { font-weight: 600; color: #fff; }
-    #pw-bar .pw-sub { color: var(--fg-dim); }
+    #pw-bar .pw-title { font-weight: 600; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    #pw-bar .pw-sub { color: var(--fg-dim); white-space: nowrap; }
     #pw-bar .pw-spacer { flex: 1; }
-    #pw-dock {
-      display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px;
-      background: #0e639c; color: #fff; border: 1px solid #1177bb; border-radius: 3px;
-      font-size: 12px; cursor: pointer;
+    #pw-more {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 28px; height: 24px; background: transparent; border: none;
+      color: #cccccc; cursor: pointer; border-radius: 0;
     }
-    #pw-dock:hover { background: #1177bb; }
+    #pw-more:hover { background: #3c3c3c; color: #fff; }
+    .pw-caption { display: flex; align-self: stretch; }
+    .pw-cap-btn {
+      width: 42px; border: none; background: transparent; color: #cccccc;
+      display: inline-flex; align-items: center; justify-content: center;
+      cursor: pointer; border-radius: 0;
+    }
+    .pw-cap-btn:hover { background: #094771; color: #fff; }
+    .pw-cap-btn.pw-close:hover { background: #e81123; color: #fff; }
+    .pw-cap-btn .codicon { font-size: 14px; }
     #pw-body { flex: 1; min-height: 0; overflow: auto; position: relative; }
     #pw-body .pane-tools { display: none !important; }
     .pw-waveframe { width: 100%; height: 100%; border: 0; display: block; background: #1e1e1e; }
@@ -50,14 +62,20 @@
   </style>
 </head>
 <body>
-  <div id="pw-bar">
+  <!-- Frameless pane window: this bar IS the title bar. pywebview-drag-region
+       lets the user move the window; caption buttons call StudioApi
+       pane_window_* through the js_api shared with the main window. -->
+  <div id="pw-bar" class="pywebview-drag-region">
     <span class="codicon codicon-open-preview"></span>
     <span class="pw-title" id="pw-title">独立窗口</span>
-    <span class="pw-sub">SystemVerilogStudio · 窗格已脱离主窗口</span>
+    <span class="pw-sub">SystemVerilogStudio</span>
     <span class="pw-spacer"></span>
-    <button id="pw-dock" type="button" title="把这个窗格嵌回主窗口">
-      <span class="codicon codicon-chrome-restore"></span> 嵌回主窗口
-    </button>
+    <button id="pw-more" type="button" title="窗格操作" aria-label="窗格操作"><span class="codicon codicon-ellipsis"></span></button>
+    <div class="pw-caption" id="pw-caption" hidden>
+      <button id="pw-min" class="pw-cap-btn" type="button" tabindex="-1" title="最小化"><span class="codicon codicon-chrome-minimize"></span></button>
+      <button id="pw-max" class="pw-cap-btn" type="button" tabindex="-1" title="最大化 / 还原"><span class="codicon codicon-chrome-maximize"></span></button>
+      <button id="pw-close" class="pw-cap-btn pw-close" type="button" tabindex="-1" title="嵌回主窗口"><span class="codicon codicon-chrome-close"></span></button>
+    </div>
   </div>
   <div id="pw-body"><div id="pw-empty">正在接收窗格内容…</div></div>
 
@@ -149,7 +167,46 @@
       try { window.close(); } catch (e) {}
     }
 
-    document.getElementById("pw-dock").onclick = function () { closeMe(true); };
+    // Caption buttons (frameless pane window): min/max go through the shared
+    // StudioApi js_api; close embeds the pane back into the main window.
+    var pyapi = (window.pywebview && window.pywebview.api) || null;
+    var caption = document.getElementById("pw-caption");
+    if (pyapi && typeof pyapi.pane_window_minimize === "function" && caption) {
+      caption.hidden = false;
+      ["#pw-min", "#pw-max", "#pw-close"].forEach(function (sel) {
+        var b = document.querySelector(sel);
+        if (b) b.addEventListener("mousedown", function (e) { e.stopPropagation(); });
+      });
+      document.getElementById("pw-min").onclick = function (e) {
+        e.stopPropagation(); pyapi.pane_window_minimize(pane);
+      };
+      document.getElementById("pw-max").onclick = function (e) {
+        e.stopPropagation(); pyapi.pane_window_toggle_maximize(pane);
+      };
+      document.getElementById("pw-close").onclick = function (e) {
+        e.stopPropagation(); closeMe(true);
+      };
+    }
+    // "…" menu: the only pane action left (embed back).
+    document.getElementById("pw-more").onclick = function (e) {
+      e.stopPropagation();
+      var old = document.querySelector(".pane-menu");
+      if (old) { old.remove(); return; }
+      var m = document.createElement("div");
+      m.className = "pane-menu";
+      m.innerHTML = '<div class="pane-menu-item" data-a="dock">' +
+        '<span class="codicon codicon-chrome-restore"></span> 嵌回主窗口</div>';
+      document.body.appendChild(m);
+      var r = this.getBoundingClientRect();
+      m.style.left = Math.max(4, Math.min(r.left, window.innerWidth - 190)) + "px";
+      m.style.top = (r.bottom + 4) + "px";
+      m.addEventListener("mousedown", function (ev) { ev.stopPropagation(); });
+      m.querySelector(".pane-menu-item").onclick = function () { m.remove(); closeMe(true); };
+    };
+    document.addEventListener("mousedown", function (e) {
+      var old = document.querySelector(".pane-menu");
+      if (old && !(e.target.closest && e.target.closest(".pane-menu"))) old.remove();
+    });
 
     window.addEventListener("message", function (e) {
       var d = e.data;
