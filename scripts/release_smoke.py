@@ -737,7 +737,17 @@ def main(argv=None) -> int:
             backup = backup_old_exe()
             dst = os.path.join(ROOT, DIST_EXE)
             os.makedirs(os.path.dirname(dst), exist_ok=True)
-            shutil.copy2(build_exe, dst)
+            # Windows Defender / Explorer can hold a transient lock on the
+            # published exe right after the smoke suite closes it; retry
+            # briefly instead of failing an otherwise green commit hook.
+            for attempt in range(4):
+                try:
+                    shutil.copy2(build_exe, dst)
+                    break
+                except PermissionError:
+                    if attempt == 3:
+                        raise
+                    time.sleep(0.6)
             report["backup"] = backup
             pub_ok, pub_detail = case_published_copy(dst, env)
             pub_case = {
