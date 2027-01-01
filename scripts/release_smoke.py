@@ -733,13 +733,13 @@ def main(argv=None) -> int:
             report["error"] = "smoke suite failed; previous dist exe preserved"
             return 1
 
-        if not args.no_build:
+        dst = os.path.join(ROOT, DIST_EXE)
+        # On the "source unchanged" / --no-build path build_exe IS dst:
+        # copying a file onto itself raises WinError 32 on Windows. Only
+        # publish when the freshly built exe actually lives elsewhere.
+        if not args.no_build and os.path.abspath(build_exe) != os.path.abspath(dst):
             backup = backup_old_exe()
-            dst = os.path.join(ROOT, DIST_EXE)
             os.makedirs(os.path.dirname(dst), exist_ok=True)
-            # Windows Defender / Explorer can hold a transient lock on the
-            # published exe right after the smoke suite closes it; retry
-            # briefly instead of failing an otherwise green commit hook.
             for attempt in range(4):
                 try:
                     shutil.copy2(build_exe, dst)
