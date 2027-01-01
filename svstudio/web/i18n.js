@@ -30,7 +30,7 @@
   // ---- static markup strings: key -> [en, de, zh] ------------------------
   const UI = {
     "menu.project": ["File", "Datei", "文件"],
-    "menu.code": ["Code", "Code", "编码"],
+    "menu.code": ["Edit", "Bearbeiten", "编辑"],
     "menu.understand": ["Understand", "Verstehen", "理解"],
     "menu.verify": ["Verify", "Verifizieren", "验证"],
     "menu.debug": ["Debug", "Debug", "调试"],

@@ -189,6 +189,7 @@ def test_i18n_default_english_supports_german_and_chinese():
     assert 'SUPPORTED = ["en", "de", "zh"]' in js
     assert 'DEFAULT_LANG = "en"' in js
     assert '"menu.project": ["File", "Datei", "文件"]' in js
+    assert '"menu.code": ["Edit", "Bearbeiten", "编辑"]' in js
     idx = (web / "index.html").read_text(encoding="utf-8")
     assert '<html lang="en">' in idx
     assert 'src="i18n.js"' in idx
