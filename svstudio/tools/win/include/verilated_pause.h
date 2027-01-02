@@ -85,6 +85,19 @@ bool isEnabled();
 /// Disable the pause service and resume execution.
 void stop();
 
+/// True on platforms supporting fork()-based reverse execution (Cygwin/POSIX).
+bool reverseAvailable();
+/// Ask the simulation to step \p steps boundaries backwards (in-process API).
+void back(uint64_t steps = 1);
+/// Ask the simulation to rewind to \p time (ticks of timeprecision).
+void rewind(uint64_t time);
+/// Set a breakpoint on absolute simulation time \p time.
+void breakpointTime(uint64_t time);
+/// Set a breakpoint on \p namep matching \p valuep (or any change if null/empty).
+void breakpointSignal(const char* namep, const char* valuep = nullptr);
+/// Remove all breakpoints.
+void clearBreakpoints();
+
 // ---------------------------------------------------------------------------
 // Hook called by the generated main loop
 // ---------------------------------------------------------------------------

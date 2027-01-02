@@ -42,8 +42,16 @@ HELLO = os.path.join(FIXTURES, "hello_rt.sv")
 # Verilator path (elaboration + C++ codegen + g++ link + run) instead of only
 # the faithful CLI emulator. Missing either -> the step is reported as skipped
 # and does not break ALL GREEN.
-_CYGWIN_VERILATOR_BIN = "C:/cygwin64/home/AI/verilator/bin/verilator_bin.exe"
-_CYGWIN_VERILATOR_ROOT = "/cygdrive/c/cygwin64/home/AI/verilator"
+_BUNDLED_TOOLS_WIN = os.path.join(os.path.dirname(HERE), "tools", "win")
+_BUNDLED_VERILATOR_BIN = os.path.join(_BUNDLED_TOOLS_WIN, "verilator_bin.exe")
+_BUNDLED_VERILATOR_ROOT = ("/cygdrive/" + _BUNDLED_TOOLS_WIN[0].lower()
+                           + _BUNDLED_TOOLS_WIN[2:].replace("\\", "/"))
+if os.path.isfile(_BUNDLED_VERILATOR_BIN):
+    _CYGWIN_VERILATOR_BIN = _BUNDLED_VERILATOR_BIN
+    _CYGWIN_VERILATOR_ROOT = _BUNDLED_VERILATOR_ROOT
+else:
+    _CYGWIN_VERILATOR_BIN = "C:/cygwin64/home/AI/verilator/bin/verilator_bin.exe"
+    _CYGWIN_VERILATOR_ROOT = "/cygdrive/c/cygwin64/home/AI/verilator"
 
 
 # A genuine UVM verdict lives in the report summary, not in the mere presence

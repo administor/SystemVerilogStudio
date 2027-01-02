@@ -757,8 +757,8 @@ class VerilatorSimulatorAdapter(VerilatorRuntimeMixin, SimulatorAdapter):
                      extra_args: Optional[List[str]] = None) -> List[str]:
         """Flags that make the compiled model's HDL pause API usable.
 
-        SVStudio's Verilator fork (patch 0006-hdl-pause-api) emits
-        ``VerilatedPause::checkpoint()`` into every generated main loop, so
+        SVStudio's Verilator fork (patch 0002-hdl-pause-and-reverse-debug-api)
+        emits ``VerilatedPause::checkpoint()`` into every generated main loop, so
         pause/resume/step/run-to work on any ``--binary`` model.  Reading HDL
         signal values while paused (``GET <signal>``) goes through Verilator's
         VPI and needs two stock flags at verilation time:
@@ -828,6 +828,7 @@ class VerilatorSimulatorAdapter(VerilatorRuntimeMixin, SimulatorAdapter):
             cmd, cwd=cwd, env=env,
             start_paused=bool(opts.get("start_paused", True)),
             timeout=float(opts.get("pause_timeout", 30.0)),
+            reverse=bool(opts.get("reverse", True)),
         )
         return sim.start()
 

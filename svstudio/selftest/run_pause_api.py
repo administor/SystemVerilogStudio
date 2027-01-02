@@ -120,12 +120,15 @@ def run(workdir: str, keep: bool = False) -> int:
         if not cond:
             failures.append(msg)
 
-    sim = adapter.launch_live(artifact, {"cwd": workdir, "start_paused": True})
+    sim = adapter.launch_live(artifact, {"cwd": workdir, "start_paused": True,
+                                         "reverse": True})
     try:
         client = sim.connect(timeout=30.0)
         info = client.info()
         print("INFO:", json.dumps(info, sort_keys=True))
+        check(info.get("protocol") == 2, "pause protocol 2")
         check(info.get("vpi") == 1, "model compiled with VPI signal access (vpi=1)")
+        check(info.get("reverse") == 1, "fork-based reverse execution available")
         st = client.status()
         print("STATUS@start:", st)
         check(st.get("state") == "paused", "parked at HDL time 0", str(st))
@@ -159,16 +162,50 @@ def run(workdir: str, keep: bool = False) -> int:
         check(c25.get("value") == 3, "counter == 3 at 25 ns (edges 5/15/25 ns)",
               str(c25))
 
-        # --- pause at an arbitrary boundary, read, resume to $finish --------
-        client.step_time(client.ticks(10, "ns"))
-        st35 = client.wait_paused(timeout=10.0)
+        # --- pause at an arbitrary boundary, read, then introspect ----------
+        st35 = client.advance(step_ticks=client.ticks(10, "ns"))
         c35 = client.signal("TOP.counter")
         print("SIG@~35ns:", st35, c35)
         check(c35.get("value") in (3, 4), "counter consistent at 35 ns boundary",
               str(c35))
 
+        tree = client.tree()
+        stack = client.stack()
+        variables = client.vars("pause_tb")
+        check(any(s.get("name") == "pause_tb" for s in tree.get("scopes", [])),
+              "TREE exposes SV process/scope hierarchy")
+        check(bool(stack.get("chain")), "STACK exposes instance/call chain")
+        check(any(v.get("name", "").endswith("counter")
+                  for v in variables.get("vars", [])),
+              "VARS dumps scope variables at the frozen boundary")
+
+        # --- reverse debug: step back along the fork snapshot chain ---------
+        back = client.back(1)
+        print("BACK 1:", back)
+        check(back.get("time", 0) < st35.get("time", 0),
+              "BACK rewinds simulation time", str(back))
+        check(client.signal("TOP.counter").get("value") in (3, 4),
+              "signal values match the rewound boundary")
+        client.advance(cycles=1)  # move past 25 ns so REWIND has a past target
+        rewound = client.rewind(target)
+        print("REWIND 25ns:", rewound)
+        check(rewound.get("time") == target, "REWIND returns to exact 25 ns target",
+              str(rewound))
+        check(client.signal("TOP.counter").get("value") == 3,
+              "counter restored to 3 at rewound 25 ns boundary")
+
+        # --- time breakpoint: resume automatically parks on hit -------------
+        bp_ticks = client.ticks(60, "ns")
+        check(client.bp_set_time(bp_ticks).get("breakpoints"), "BP SET time")
+        check(client.resume().get("state") == "running", "RESUME leaves the paused state")
+        hit = client.wait_paused(timeout=15.0)
+        print("BP HIT:", hit)
+        check(hit.get("time") == bp_ticks, "time breakpoint parked at 60 ns", str(hit))
+        check(hit.get("bp") == ("1@%d" % bp_ticks), "STATUS reports breakpoint hit")
+        check(client.bp_clear().get("breakpoints") == [], "BP CLEAR")
+
         r = client.resume()
-        check(r.get("state") == "running", "RESUME leaves the paused state")
+        check(r.get("state") == "running", "final RESUME leaves the paused state")
         rc = sim.wait(timeout=30.0)
         log = sim.log_tail(4000)
         print("sim exit rc=%s" % rc)

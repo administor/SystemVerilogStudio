@@ -1,0 +1,23 @@
+From: SVStudio <svstudio@localhost>
+Subject: [PATCH 0001] Brand the version as 5.054.svstudio
+
+Applies to: upstream verilator/verilator tag v5.054 (pristine).
+Apply with: git apply patches/0001-brand-the-version-as-5-054-svstudio.patch
+---
+ configure.ac | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/configure.ac b/configure.ac
+index 7d4e442e..51381592 100644
+--- a/configure.ac
++++ b/configure.ac
+@@ -12,7 +12,8 @@
+ # Then 'make maintainer-dist'
+ #AC_INIT([Verilator],[#.### YYYY-MM-DD])
+ #AC_INIT([Verilator],[#.### devel])
+-AC_INIT([Verilator],[5.054 2026-11-01],
++dnl --- SVStudio fork: brand the version so the custom-built binary is identifiable.
++AC_INIT([Verilator],[5.054.svstudio 2026-11-01],
+         [https://verilator.org],
+         [verilator],[https://verilator.org])
+ 

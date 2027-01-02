@@ -3,10 +3,10 @@
 //
 // Code available from: https://verilator.org
 //
-// Copyright 2003-2024 by Wilson Snyder. This program is free software; you can
-// redistribute it and/or modify it under the terms of either the GNU
-// Lesser General Public License Version 3 or the Perl Artistic License
-// Version 2.0.
+// This program is free software; you can redistribute it and/or modify it
+// under the terms of either the GNU Lesser General Public License Version 3
+// or the Perl Artistic License Version 2.0.
+// SPDX-FileCopyrightText: 2003-2026 Wilson Snyder
 // SPDX-License-Identifier: LGPL-3.0-only OR Artistic-2.0
 //
 //*************************************************************************
@@ -28,6 +28,8 @@
 
 #include "verilatedos.h"
 
+#include "verilated.h"
+
 #include <vector>
 
 //===========================================================================
@@ -36,8 +38,8 @@
 
 // See also V3Ast::VNumRange
 class VerilatedRange final {
-    int m_left = 0;
-    int m_right = 0;
+    int m_left = 0;  // Left side of range (pre-':')
+    int m_right = 0;  // Right side of range (post-':')
 
 protected:
     friend class VerilatedVarProps;
@@ -74,27 +76,46 @@ class VerilatedVarProps VL_NOT_FINAL {
     const uint32_t m_magic;  // Magic number
     const VerilatedVarType m_vltype;  // Data type
     const VerilatedVarFlags m_vlflags;  // Direction
-    const int m_pdims;  // Packed dimensions, 0 = none
-    const int m_udims;  // Unpacked dimensions, 0 = none
-    VerilatedRange m_packed;  // Packed array range
+    const uint32_t m_entSize;  // Element size in bytes, or 0 to derive from type
+    const uint32_t m_bitOffset;  // Packed struct/union member offset within the parent storage
     std::vector<VerilatedRange> m_unpacked;  // Unpacked array ranges
-    void initUnpacked(const int* ulims) {
-        for (int i = 0; i < m_udims; ++i) {
+    std::vector<VerilatedRange> m_packed;  // Packed array ranges
+    VerilatedRange m_packedDpi;  // Flattened packed array range
+    void initUnpacked(int udims, const int* ulims) {
+        for (int i = 0; i < udims; ++i) {
             const int uleft = ulims ? ulims[2 * i + 0] : 0;
             const int uright = ulims ? ulims[2 * i + 1] : 0;
             m_unpacked.emplace_back(uleft, uright);
         }
     }
+    void initPacked(int pdims, const int* plims) {
+        int packedSize = 1;
+        for (int i = 0; i < pdims; ++i) {
+            const int pleft = plims ? plims[2 * i + 0] : 0;
+            const int pright = plims ? plims[2 * i + 1] : 0;
+            m_packed.emplace_back(pleft, pright);
+            packedSize *= abs(pleft - pright) + 1;
+        }
+        if (pdims == 1) {
+            // Preserve packed array range if the packed component is 1-D
+            m_packedDpi = m_packed.front();
+        } else {
+            m_packedDpi = VerilatedRange{packedSize - 1, 0};
+        }
+    }
     // CONSTRUCTORS
 protected:
     friend class VerilatedScope;
-    VerilatedVarProps(VerilatedVarType vltype, VerilatedVarFlags vlflags, int pdims, int udims)
+    VerilatedVarProps(VerilatedVarType vltype, VerilatedVarFlags vlflags, int udims, int pdims,
+                      uint32_t entSize = 0, uint32_t bitOffset = 0)
         : m_magic{MAGIC}
         , m_vltype{vltype}
         , m_vlflags{vlflags}
-        , m_pdims{pdims}
-        , m_udims{udims} {
-        initUnpacked(nullptr);
+        , m_entSize{entSize}
+        , m_bitOffset{bitOffset} {
+        // Only preallocate the ranges
+        initUnpacked(udims, nullptr);
+        initPacked(pdims, nullptr);
     }
 
 public:
@@ -104,34 +125,36 @@ public:
         : m_magic{MAGIC}
         , m_vltype{vltype}
         , m_vlflags(VerilatedVarFlags(vlflags))  // Need () or GCC 4.8 false warning
-        , m_pdims{0}
-        , m_udims{0} {}
+        , m_entSize{0}
+        , m_bitOffset{0} {}
+
     VerilatedVarProps(VerilatedVarType vltype, int vlflags, Unpacked, int udims, const int* ulims)
         : m_magic{MAGIC}
         , m_vltype{vltype}
         , m_vlflags(VerilatedVarFlags(vlflags))  // Need () or GCC 4.8 false warning
-        , m_pdims{0}
-        , m_udims{udims} {
-        initUnpacked(ulims);
+        , m_entSize{0}
+        , m_bitOffset{0} {
+        initUnpacked(udims, ulims);
     }
     // With packed
     class Packed {};
-    VerilatedVarProps(VerilatedVarType vltype, int vlflags, Packed, int pl, int pr)
+    VerilatedVarProps(VerilatedVarType vltype, int vlflags, Packed, int pdims, const int* plims)
         : m_magic{MAGIC}
         , m_vltype{vltype}
         , m_vlflags(VerilatedVarFlags(vlflags))  // Need () or GCC 4.8 false warning
-        , m_pdims{1}
-        , m_udims{0}
-        , m_packed{pl, pr} {}
-    VerilatedVarProps(VerilatedVarType vltype, int vlflags, Packed, int pl, int pr, Unpacked,
-                      int udims, const int* ulims)
+        , m_entSize{0}
+        , m_bitOffset{0} {
+        initPacked(pdims, plims);
+    }
+    VerilatedVarProps(VerilatedVarType vltype, int vlflags, Unpacked, int udims, const int* ulims,
+                      Packed, int pdims, const int* plims)
         : m_magic{MAGIC}
         , m_vltype{vltype}
         , m_vlflags(VerilatedVarFlags(vlflags))  // Need () or GCC 4.8 false warning
-        , m_pdims{1}
-        , m_udims{udims}
-        , m_packed{pl, pr} {
-        initUnpacked(ulims);
+        , m_entSize{0}
+        , m_bitOffset{0} {
+        initUnpacked(udims, ulims);
+        initPacked(pdims, plims);
     }
 
     ~VerilatedVarProps() = default;
@@ -141,47 +164,93 @@ public:
     VerilatedVarFlags vldir() const {
         return static_cast<VerilatedVarFlags>(static_cast<int>(m_vlflags) & VLVF_MASK_DIR);
     }
-    uint32_t entSize() const VL_MT_SAFE;
+    uint32_t entSize() const VL_MT_SAFE {
+        if (m_entSize) return m_entSize;
+        switch (vltype()) {
+        case VLVT_PTR: return sizeof(void*);
+        case VLVT_UINT8: return sizeof(CData);
+        case VLVT_UINT16: return sizeof(SData);
+        case VLVT_UINT32: return sizeof(IData);
+        case VLVT_UINT64: return sizeof(QData);
+        case VLVT_WDATA: return VL_WORDS_I(entBits()) * sizeof(IData);
+        default: return 0;  // LCOV_EXCL_LINE
+        }
+    }
+    uint32_t entBits() const VL_MT_SAFE {
+        uint32_t bits = 1;
+        for (auto it : m_packed) bits *= it.elements();
+        return bits;
+    }
     bool isPublicRW() const { return ((m_vlflags & VLVF_PUB_RW) != 0); }
+    bool isForceable() const { return ((m_vlflags & VLVF_FORCEABLE) != 0); }
+    bool isContinuously() const { return ((m_vlflags & VLVF_CONTINUOUSLY) != 0); }
     // DPI compatible C standard layout
     bool isDpiCLayout() const { return ((m_vlflags & VLVF_DPI_CLAY) != 0); }
-    int udims() const VL_MT_SAFE { return m_udims; }
-    int dims() const { return m_pdims + m_udims; }
-    const VerilatedRange& packed() const VL_MT_SAFE { return m_packed; }
-    const VerilatedRange& unpacked() const { return m_unpacked[0]; }
-    // DPI accessors
+    bool isSigned() const { return ((m_vlflags & VLVF_SIGNED) != 0); }
+    bool isBitVar() const { return ((m_vlflags & VLVF_BITVAR) != 0); }
+    bool isNet() const { return ((m_vlflags & VLVF_NET) != 0); }
+    bool isPackedAgg() const { return ((m_vlflags & VLVF_PACKED_AGG) != 0); }
+    bool isPackedUnion() const { return ((m_vlflags & VLVF_PACKED_UNION) != 0); }
+    bool isPackedMember() const { return ((m_vlflags & VLVF_PACKED_MEMBER) != 0); }
+    bool isPackedNeedsIndex() const { return ((m_vlflags & VLVF_PACKED_NEEDS_INDEX) != 0); }
+    // Bit offset of a packed struct/union member within its (element 0) parent storage
+    uint32_t bitOffset() const VL_MT_SAFE { return m_bitOffset; }
+    int udims() const VL_MT_SAFE { return m_unpacked.size(); }
+    int pdims() const VL_MT_SAFE { return m_packed.size(); }
+    int dims() const VL_MT_SAFE { return pdims() + udims(); }
+    const std::vector<VerilatedRange>& packedRanges() const VL_MT_SAFE { return m_packed; }
+    const std::vector<VerilatedRange>& unpackedRanges() const VL_MT_SAFE { return m_unpacked; }
+    const VerilatedRange* range(int dim) const VL_MT_SAFE {
+        if (dim < udims()) return &m_unpacked[dim];
+        if (dim < dims()) return &m_packed[dim - udims()];
+        return nullptr;
+    }
+    // Whether DPI dimension 'dim' is of a dynamic array or queue, so ranged [0:size-1] with
+    // increment -1, even if of size 0 or 1, unlike a VerilatedRange (IEEE 1800-2023 20.7)
+    bool isDynamic(int dim) const VL_MT_SAFE {
+        return dim == 1 && (m_vlflags & VLVF_DYNAMIC) != 0;
+    }
+    // DPI accessors (with packed dimensions flattened!)
     int left(int dim) const VL_MT_SAFE {
-        return dim == 0                                ? m_packed.left()
+        return dim == 0                                ? m_packedDpi.left()
                : VL_LIKELY(dim >= 1 && dim <= udims()) ? m_unpacked[dim - 1].left()
                                                        : 0;
     }
     int right(int dim) const VL_MT_SAFE {
-        return dim == 0                                ? m_packed.right()
+        return dim == 0                                ? m_packedDpi.right()
                : VL_LIKELY(dim >= 1 && dim <= udims()) ? m_unpacked[dim - 1].right()
                                                        : 0;
     }
     int low(int dim) const VL_MT_SAFE {
-        return dim == 0                                ? m_packed.low()
+        return dim == 0                                ? m_packedDpi.low()
+               : isDynamic(dim)                        ? left(dim)
                : VL_LIKELY(dim >= 1 && dim <= udims()) ? m_unpacked[dim - 1].low()
                                                        : 0;
     }
     int high(int dim) const VL_MT_SAFE {
-        return dim == 0                                ? m_packed.high()
+        return dim == 0                                ? m_packedDpi.high()
+               : isDynamic(dim)                        ? right(dim)
                : VL_LIKELY(dim >= 1 && dim <= udims()) ? m_unpacked[dim - 1].high()
                                                        : 0;
     }
     int increment(int dim) const {
-        return dim == 0                                ? m_packed.increment()
+        return dim == 0                                ? m_packedDpi.increment()
+               : isDynamic(dim)                        ? -1
                : VL_LIKELY(dim >= 1 && dim <= udims()) ? m_unpacked[dim - 1].increment()
                                                        : 0;
     }
     int elements(int dim) const VL_MT_SAFE {
-        return dim == 0                                ? m_packed.elements()
+        return dim == 0                                ? m_packedDpi.elements()
+               : isDynamic(dim)                        ? right(dim) + 1
                : VL_LIKELY(dim >= 1 && dim <= udims()) ? m_unpacked[dim - 1].elements()
                                                        : 0;
     }
     // Total size in bytes (note DPI limited to 4GB)
-    size_t totalSize() const;
+    size_t totalSize() const {
+        size_t size = entSize();
+        for (int dim = 1; dim <= udims(); ++dim) size *= elements(dim);
+        return size;
+    }
     // Adjust a data pointer to access a given array element, NULL if something goes bad
     void* datapAdjustIndex(void* datap, int dim, int indx) const VL_MT_SAFE;
 };
@@ -208,8 +277,7 @@ public:
     bool magicOk() const { return m_propsp->magicOk(); }
     VerilatedVarType vltype() const { return m_propsp->vltype(); }
     bool isDpiStdLayout() const { return m_propsp->isDpiCLayout(); }
-    const VerilatedRange& packed() const { return m_propsp->packed(); }
-    const VerilatedRange& unpacked() const { return m_propsp->unpacked(); }
+    int entBits() const { return m_propsp->entBits(); }
     int udims() const VL_MT_SAFE { return m_propsp->udims(); }
     int left(int dim) const VL_MT_SAFE { return m_propsp->left(dim); }
     int right(int dim) const VL_MT_SAFE { return m_propsp->right(dim); }
@@ -227,29 +295,71 @@ public:
 // Verilator variable
 // Thread safety: Assume is constructed only with model, then any number of readers
 
+struct VerilatedForceControlSignals;
 class VerilatedVar final : public VerilatedVarProps {
     // MEMBERS
     void* const m_datap;  // Location of data
     const char* const m_namep;  // Name - slowpath
+    std::unique_ptr<const VerilatedForceControlSignals>
+        m_forceControlSignals;  // Force control signals
+
 protected:
-    const bool m_isParam;
+    const bool m_isParam;  // From a parameter
     friend class VerilatedScope;
     // CONSTRUCTORS
     VerilatedVar(const char* namep, void* datap, VerilatedVarType vltype,
-                 VerilatedVarFlags vlflags, int dims, bool isParam)
-        : VerilatedVarProps{vltype, vlflags, (dims > 0 ? 1 : 0), ((dims > 1) ? dims - 1 : 0)}
-        , m_datap{datap}
-        , m_namep{namep}
-        , m_isParam{isParam} {}
+                 VerilatedVarFlags vlflags, int udims, int pdims, bool isParam);
+    VerilatedVar(const char* namep, void* datap, VerilatedVarType vltype,
+                 VerilatedVarFlags vlflags, int udims, int pdims, bool isParam, uint32_t entSize,
+                 uint32_t bitOffset = 0);
+    VerilatedVar(const char* namep, void* datap, VerilatedVarType vltype,
+                 VerilatedVarFlags vlflags, int udims, int pdims, bool isParam,
+                 std::unique_ptr<const VerilatedForceControlSignals> forceControlSignals);
 
 public:
-    ~VerilatedVar() = default;
+    ~VerilatedVar();
+    VerilatedVar(VerilatedVar&&);
     // ACCESSORS
     void* datap() const { return m_datap; }
-    const VerilatedRange& range() const { return packed(); }  // Deprecated
-    const VerilatedRange& array() const { return unpacked(); }  // Deprecated
     const char* name() const { return m_namep; }
     bool isParam() const { return m_isParam; }
+    const VerilatedForceControlSignals* forceControlSignals() const {
+        return m_forceControlSignals.get();
+    }
 };
+
+//===========================================================================
+// Force control signals of a VerilatedVar
+
+struct VerilatedForceControlSignals final {
+    const VerilatedVar* forceEnableSignalp{nullptr};  // __VforceEn signal
+    const VerilatedVar* forceValueSignalp{nullptr};  // __VforceVal signal
+    const VerilatedVar forceReadSignal;  // __VforceRd signal
+};
+
+inline VerilatedVar::VerilatedVar(const char* namep, void* datap, VerilatedVarType vltype,
+                                  VerilatedVarFlags vlflags, int udims, int pdims, bool isParam)
+    : VerilatedVarProps{vltype, vlflags, udims, pdims}
+    , m_datap{datap}
+    , m_namep{namep}
+    , m_isParam{isParam} {}
+inline VerilatedVar::VerilatedVar(const char* namep, void* datap, VerilatedVarType vltype,
+                                  VerilatedVarFlags vlflags, int udims, int pdims, bool isParam,
+                                  uint32_t entSize, uint32_t bitOffset)
+    : VerilatedVarProps{vltype, vlflags, udims, pdims, entSize, bitOffset}
+    , m_datap{datap}
+    , m_namep{namep}
+    , m_isParam{isParam} {}
+inline VerilatedVar::VerilatedVar(
+    const char* namep, void* datap, VerilatedVarType vltype, VerilatedVarFlags vlflags, int udims,
+    int pdims, bool isParam,
+    std::unique_ptr<const VerilatedForceControlSignals> forceControlSignals)
+    : VerilatedVarProps{vltype, vlflags, udims, pdims}
+    , m_datap{datap}
+    , m_namep{namep}
+    , m_forceControlSignals{std::move(forceControlSignals)}
+    , m_isParam{isParam} {}
+inline VerilatedVar::~VerilatedVar() = default;
+inline VerilatedVar::VerilatedVar(VerilatedVar&&) = default;
 
 #endif  // Guard

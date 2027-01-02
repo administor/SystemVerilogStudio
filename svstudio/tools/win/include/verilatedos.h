@@ -3,10 +3,10 @@
 //
 // Code available from: https://verilator.org
 //
-// Copyright 2003-2024 by Wilson Snyder. This program is free software; you can
-// redistribute it and/or modify it under the terms of either the GNU
-// Lesser General Public License Version 3 or the Perl Artistic License
-// Version 2.0.
+// This program is free software; you can redistribute it and/or modify it
+// under the terms of either the GNU Lesser General Public License Version 3
+// or the Perl Artistic License Version 2.0.
+// SPDX-FileCopyrightText: 2003-2026 Wilson Snyder
 // SPDX-License-Identifier: LGPL-3.0-only OR Artistic-2.0
 //
 //*************************************************************************
@@ -37,7 +37,7 @@
 //=========================================================================
 // Compiler pragma abstraction
 
-#if defined(__clang__)
+#ifdef __clang__
 # define VL_CLANG_ATTR(attr) __attribute__(( attr ))
 #else
 # define VL_CLANG_ATTR(attr)
@@ -52,24 +52,41 @@
 // clang and gcc-8.0+ support no_sanitize("string") style attribute
 # if defined(__clang__) || (__GNUC__ >= 8)
 #  define VL_ATTR_NO_SANITIZE_ALIGN __attribute__((no_sanitize("alignment")))
-#else  // The entire undefined sanitizer has to be disabled for older gcc
+# else  // The entire undefined sanitizer has to be disabled for older gcc
 #  define VL_ATTR_NO_SANITIZE_ALIGN __attribute__((no_sanitize_undefined))
-#endif
+# endif
 # define VL_ATTR_PRINTF(fmtArgNum) __attribute__((format(printf, (fmtArgNum), (fmtArgNum) + 1)))
 # define VL_ATTR_PURE __attribute__((pure))
 # define VL_ATTR_UNUSED __attribute__((unused))
-#ifndef VL_ATTR_WARN_UNUSED_RESULT
 # define VL_ATTR_WARN_UNUSED_RESULT __attribute__((warn_unused_result))
-#endif
 # if !defined(_WIN32) && !defined(__MINGW32__)
 // All VL_ATTR_WEAK symbols must be marked with the macOS -U linker flag in verilated.mk.in
 #  define VL_ATTR_WEAK __attribute__((weak))
 # endif
 # define VL_LIKELY(x) __builtin_expect(!!(x), 1)  // Prefer over C++20 [[likely]]
 # define VL_UNLIKELY(x) __builtin_expect(!!(x), 0)  // Prefer over C++20 [[unlikely]]
-# define VL_UNREACHABLE __builtin_unreachable()  // C++23 std::unreachable()
 # define VL_PREFETCH_RD(p) __builtin_prefetch((p), 0)
 # define VL_PREFETCH_RW(p) __builtin_prefetch((p), 1)
+#endif
+
+#if defined(__clang__) && defined(__has_feature)
+# if __has_feature(thread_sanitizer)  // Cannot be part of above &&; upsets gcc
+#  define VL_ATTR_NO_SANITIZE_THREAD __attribute__((no_sanitize("thread")))
+# endif
+#endif
+#ifndef VL_ATTR_NO_SANITIZE_THREAD
+# define VL_ATTR_NO_SANITIZE_THREAD
+#endif
+
+#ifdef __cpp_lib_unreachable
+/// Statement that may never be reached (for coverage etc)
+# define VL_UNREACHABLE std::unreachable()  // C++23
+#elif defined(__GNUC__)
+# define VL_UNREACHABLE __builtin_unreachable()
+#elif defined(_MSC_VER)  // MSVC
+# define VL_UNREACHABLE __assume(false)
+#else
+# define VL_UNREACHABLE
 #endif
 
 // Function acquires a capability/lock (-fthread-safety)
@@ -112,9 +129,14 @@
 // Allowed on: function, method. (-fthread-safety)
 #define VL_ASSERT_CAPABILITY(x) \
         VL_CLANG_ATTR(assert_capability(x))
+// Disable thread safety analysis for the annotted function
+// Use this only when absolutely sure code is correct, but too
+// complicated for the compiler to prove.
+#define VL_NO_THREAD_SAFETY_ANALYSIS \
+        VL_CLANG_ATTR(no_thread_safety_analysis)
 
 // Require mutex locks only in code units which work with enabled multi-threading.
-#if !defined(VL_MT_DISABLED_CODE_UNIT)
+#ifndef VL_MT_DISABLED_CODE_UNIT
 // Function requires not having a capability inbound (-fthread-safety)
 # define VL_REQUIRES(x) \
         VL_CLANG_ATTR(annotate("REQUIRES")) \
@@ -179,9 +201,6 @@
 #endif
 /// Boolean expression never hit by users (branch coverage disabled)
 # define VL_UNCOVERABLE(x) VL_UNLIKELY(x)
-#ifndef VL_UNREACHABLE
-# define VL_UNREACHABLE  ///< Statement that may never be reached (for coverage etc)
-#endif
 #ifndef VL_PREFETCH_RD
 # define VL_PREFETCH_RD(p)  ///< Prefetch pointer argument with read intent
 #endif
@@ -207,6 +226,8 @@
     VL_EXCLUDES(VlOs::MtScopeMutex::s_haveThreadScope)
 // Comment tag that function is threadsafe
 #define VL_MT_SAFE VL_CLANG_ATTR(annotate("MT_SAFE"))
+// Comment tag that function is pretending to be threadsafe due to very special usage
+#define VL_MT_SAFE_PRETEND VL_CLANG_ATTR(annotate("MT_SAFE"))
 // Comment tag that function is threadsafe, only if
 // other threads doesn't change tree topology
 #define VL_MT_STABLE VL_CLANG_ATTR(annotate("MT_STABLE"))
@@ -231,7 +252,8 @@
 // This is not necessarily the same as "#UL", depending on what the IData typedef is.
 #define VL_UL(c) (static_cast<IData>(c##UL))
 
-#if defined(VL_CPPCHECK) || defined(__clang_analyzer__) || __cplusplus < 201103L
+#if defined(VL_CPPCHECK) || defined(__clang_analyzer__) \
+    || (__cplusplus < 201103L && (!defined(_MSVC_LANG) || _MSVC_LANG < 201103L))
 # define VL_DANGLING(var)
 #else
 /// After e.g. delete, set variable to nullptr to indicate must not use later
@@ -249,6 +271,16 @@
             stmt; \
         } while (false); \
         VL_DANGLING(var); \
+    } while (false)
+
+/// As with VL_DO_DANGLING, but two variables dangle.
+#define VL_DO_DANGLING2(stmt, var, var2) \
+    do { \
+        do { \
+            stmt; \
+        } while (false); \
+        VL_DANGLING(var); \
+        VL_DANGLING(var2); \
     } while (false)
 
 /// Perform an e.g. delete, then set variable to nullptr as a requirement
@@ -298,12 +330,24 @@
 # define VL_CONSTEXPR_CXX17
 #endif
 
+//=========================================================================
+// C++-2020
+
+#if __cplusplus >= 202002L
+# define VL_CONSTINIT_CXX20 constinit
+# define VL_NO_UNIQUE_ADDRESS_CXX20 [[no_unique_address]]
+#else
+# define VL_CONSTINIT_CXX20
+# define VL_NO_UNIQUE_ADDRESS_CXX20
+#endif
 
 //=========================================================================
 // Optimization
 
-#ifndef VL_INLINE_OPT
-# define VL_INLINE_OPT  ///< "inline" if compiling all objects in single compiler run
+#ifndef VL_NO_LEGACY
+# ifndef VL_INLINE_OPT
+#   define VL_INLINE_OPT  // Historical, has no effect on Verilated models.
+# endif
 #endif
 
 //=========================================================================
@@ -311,10 +355,19 @@
 
 #ifdef VL_GCOV
 extern "C" void __gcov_dump();
+extern "C" void __gcov_reset();
 // Dump internal code coverage data before e.g. std::abort()
 # define VL_GCOV_DUMP() __gcov_dump()
+// Dump, then re-arm dumping; dumping is one-shot, so without the reset a dump
+// on a nonfatal path would silently discard everything counted after it
+# define VL_GCOV_DUMP_RESET() \
+        do { \
+            __gcov_dump(); \
+            __gcov_reset(); \
+        } while (false)
 #else
 # define VL_GCOV_DUMP()
+# define VL_GCOV_DUMP_RESET()
 #endif
 
 //=========================================================================
@@ -329,6 +382,8 @@ extern "C" void __gcov_dump();
 #  pragma warning(disable:4189)  // C4189: local variable is initialized but not referenced (L4)
 #  pragma warning(disable:4244)  // C4244: conversion from 'uint64_t' to 'uint_32_t', possible loss of data
 #  pragma warning(disable:4245)  // C4245: conversion from 'int' to 'unsigned', signed/unsigned mismatch
+#  pragma warning(disable:4267)  // C4267: conversion from 'size_t' to 'int', possible loss of data
+#  pragma warning(disable:4316)  // C4316: 'Vtop': object allocated on the heap may not be aligned 64
 #  pragma warning(disable:4996)  // C4996: sscanf/fopen/etc may be unsafe
 # endif
 #endif
@@ -345,6 +400,7 @@ extern "C" void __gcov_dump();
 #define __STDC_FORMAT_MACROS
 
 // Now that C++ requires these standard types the vl types are deprecated
+#include <cstddef>  // offsetof (used by generated VlVarTableEntry tables)
 #include <cstdint>
 #include <cinttypes>
 #include <cmath>
@@ -361,7 +417,7 @@ using vlsint32_t = int32_t;  ///< 32-bit signed type (backward compatibility)
 using vlsint64_t = int64_t;  ///< 64-bit signed type (backward compatibility)
 #endif
 
-#if defined(__CYGWIN__)
+#ifdef __CYGWIN__
 
 # include <sys/types.h>  // __WORDSIZE
 # include <unistd.h>  // ssize_t
@@ -412,6 +468,19 @@ using ssize_t = uint32_t;  ///< signed size_t; returned from read()
 # define VL_VSNPRINTF vsnprintf
 #endif
 
+// Constants for VL_SFORMATF; see V3Number.h VFormatAttr
+// Character codes are upper case so harder to confuse with format %codes.
+// (...) indicates what is passed as arguments in emitted code
+#define VL_VFORMATATTR_UNSIGNED '#'  // (int widthMin, IData/VlWide/etc) Use standard format
+#define VL_VFORMATATTR_SIGNED '~'  // (int widthMin, IData/VlWide/etc) Signed number; for %d showing sign
+#define VL_VFORMATATTR_COMPLEX '!'  // (std::string*); for non-POD; e.g. struct, requires %p typically
+#define VL_VFORMATATTR_DOUBLE 'D'  // (double); promote %p to %f
+#define VL_VFORMATATTR_ENUM 'E'  // (width, IData/QData/const EData*, STRING, std::string* name)
+#define VL_VFORMATATTR_ENUM_SIGNED 'F'  // Same arguments as ENUM, with a signed numeric value
+#define VL_VFORMATATTR_SCOPE 'M'  // (char* name, char* scope); for scopes
+#define VL_VFORMATATTR_STRING 'S'  // (char* name, char* scope); for scopes  // (std::string*); for %p/%s
+#define VL_VFORMATATTR_TIMEUNIT 'T'  // (int timeunit); timeunits passed from V3Emit to runtime
+
 //=========================================================================
 // File system functions
 
@@ -425,10 +494,11 @@ using ssize_t = uint32_t;  ///< signed size_t; returned from read()
 // Integer size macros
 
 #define VL_BYTESIZE 8  ///< Bits in a CData / byte
+#define VL_BYTESIZE_LOG2 3  ///< log2(VL_BYTESIZE)
 #define VL_SHORTSIZE 16  ///< Bits in a SData / short
 #define VL_IDATASIZE 32  ///< Bits in an IData / word
 #define VL_QUADSIZE 64  ///< Bits in a QData / quadword
-#define VL_EDATASIZE 32  ///< Bits in an EData (WData entry)
+#define VL_EDATASIZE 32  ///< Bits in an EData (VlWide entry)
 #define VL_EDATASIZE_LOG2 5  ///< log2(VL_EDATASIZE)
 #define VL_CACHE_LINE_BYTES 64  ///< Bytes in a cache line (for alignment)
 
@@ -437,9 +507,9 @@ using ssize_t = uint32_t;  ///< signed size_t; returned from read()
 #endif
 
 /// Return number of bytes argument-number of bits needs (1 bit=1 byte)
-#define VL_BYTES_I(nbits) (((nbits) + (VL_BYTESIZE - 1)) / VL_BYTESIZE)
+#define VL_BYTES_I(nbits) (((nbits) + (VL_BYTESIZE - 1)) >> VL_BYTESIZE_LOG2)
 /// Return Words/EDatas in argument-number of bits needs (1 bit=1 word)
-#define VL_WORDS_I(nbits) (((nbits) + (VL_EDATASIZE - 1)) / VL_EDATASIZE)
+#define VL_WORDS_I(nbits) (((nbits) + (VL_EDATASIZE - 1)) >> VL_EDATASIZE_LOG2)
 // Number of Words/EDatas a quad requires
 #define VL_WQ_WORDS_E VL_WORDS_I(VL_QUADSIZE)
 
@@ -451,22 +521,18 @@ using ssize_t = uint32_t;  ///< signed size_t; returned from read()
 
 // Declare a class as uncopyable; put after a private:
 #define VL_UNCOPYABLE(Type) \
-    Type(const Type& other) = delete; \
+    Type(const Type& other) = delete;         \
     Type& operator=(const Type&) = delete
 
 // Declare a class as unmovable; put after a private:
 #define VL_UNMOVABLE(Type) \
-    Type(Type&& other) = delete; \
+    Type(Type&& other) = delete;              \
     Type& operator=(Type&&) = delete
 
 //=========================================================================
 // Verilated function size macros
 
 #define VL_MULS_MAX_WORDS 128  ///< Max size in words of MULS operation
-
-#ifndef VL_VALUE_STRING_MAX_WORDS
-    #define VL_VALUE_STRING_MAX_WORDS 64  ///< Max size in words of String conversion operation
-#endif
 
 //=========================================================================
 // Base macros
@@ -489,10 +555,12 @@ using ssize_t = uint32_t;  ///< signed size_t; returned from read()
 #define VL_EUL(n) VL_UL(n)  // Make constant number EData sized
 
 #define VL_BITWORD_I(bit) ((bit) / VL_IDATASIZE)  ///< Word number for sv DPI vectors
+#define VL_BITWORD_Q(bit) ((bit) / VL_QUADSIZE)  ///< Quadword number for a bit
 #define VL_BITWORD_E(bit) ((bit) >> VL_EDATASIZE_LOG2)  ///< Word number for a wide quantity
 #define VL_BITBIT_I(bit) ((bit) & VL_SIZEBITS_I)  ///< Bit number for a bit in a long
 #define VL_BITBIT_Q(bit) ((bit) & VL_SIZEBITS_Q)  ///< Bit number for a bit in a quad
 #define VL_BITBIT_E(bit) ((bit) & VL_SIZEBITS_E)  ///< Bit number for a bit in an EData
+#define VL_BIT_Q(bit) (1ULL << VL_BITBIT_Q(bit))  ///< Quad with only the given bit set
 
 // Return true if data[bit] set; not 0/1 return, but 0/non-zero return.
 #define VL_BITISSET_I(data, bit) ((data) & (VL_UL(1) << VL_BITBIT_I(bit)))
@@ -505,10 +573,10 @@ using ssize_t = uint32_t;  ///< signed size_t; returned from read()
 // #defines, to avoid requiring math.h on all compile runs
 
 #ifdef _MSC_VER
-static inline double VL_TRUNC(double n) {
+inline double VL_TRUNC(double n) {
     return (n < 0) ? std::ceil(n) : std::floor(n);
 }
-static inline double VL_ROUND(double n) {
+inline double VL_ROUND(double n) {
     return (n < 0) ? std::ceil(n-0.5) : std::floor(n + 0.5);
 }
 #else
@@ -559,7 +627,12 @@ static inline double VL_ROUND(double n) {
 # define VL_CPU_RELAX() asm volatile("hint @pause" ::: "memory")
 #elif defined(__armel__) || defined(__ARMEL__)  // Arm, but broken, must be before __arm__
 # define VL_CPU_RELAX() asm volatile("nop" ::: "memory");
-#elif defined(__aarch64__) || defined(__arm__)
+#elif defined(__aarch64__)
+// YIELD does nothing on most AArch64 cores, so spin loops would end far sooner than on x86.
+// ISB drains the spinning core's own pipeline so it stalls briefly like x86 PUASE.
+// It does not flush caches, TLBs or branch predictors, and the spinning core has nothing else in flight.
+# define VL_CPU_RELAX() asm volatile("isb" ::: "memory")
+#elif defined(__arm__)
 # define VL_CPU_RELAX() asm volatile("yield" ::: "memory")
 #elif defined(__hppa__)  // HPPA does not currently have yield/pause
 # define VL_CPU_RELAX() asm volatile("nop" ::: "memory")
@@ -567,7 +640,9 @@ static inline double VL_ROUND(double n) {
 # define VL_CPU_RELAX() asm volatile("nop" ::: "memory")
 #elif defined(__mips64el__) || defined(__mips__) || defined(__mips64__) || defined(__mips64)
 # define VL_CPU_RELAX() asm volatile("pause" ::: "memory")
-#elif defined(__powerpc64__)
+#elif defined(__POWERPC__) && defined(__APPLE__) // First check for a special case of macOS
+# define VL_CPU_RELAX() asm volatile("or r1, r1, r1; or r2, r2, r2;" ::: "memory")
+#elif defined(__powerpc64__) || defined(__powerpc__) // Generic powerpc
 # define VL_CPU_RELAX() asm volatile("or 1, 1, 1; or 2, 2, 2;" ::: "memory")
 #elif defined(__riscv)  // RiscV does not currently have yield/pause, but one is proposed
 # define VL_CPU_RELAX() asm volatile("nop" ::: "memory")
@@ -575,6 +650,8 @@ static inline double VL_ROUND(double n) {
 # define VL_CPU_RELAX() asm volatile("lr 0,0" ::: "memory")
 #elif defined(__sparc__)
 # define VL_CPU_RELAX() asm volatile("rd %%ccr, %%g0" ::: "memory")
+#elif defined(__wasm__)  // Wasm has no spin-wait hint, and no inline asm
+# define VL_CPU_RELAX()
 #elif defined(VL_IGNORE_UNKNOWN_ARCH)
 # define VL_CPU_RELAX()
 #else
@@ -624,7 +701,22 @@ namespace VlOs {
 /// Get environment variable
 extern std::string getenvStr(const std::string& envvar,
                              const std::string& defaultValue) VL_MT_SAFE;
-extern uint64_t memUsageBytes() VL_MT_SAFE;  ///< Return memory usage in bytes, or 0 if unknown
+
+/// Return currently executing processor number; may do an OS call underneath so slow
+extern uint16_t getcpu() VL_MT_SAFE;
+
+/// Return number of processors available to the current process. This might be
+/// less than the number of logical processors in the machine, if a processor
+/// affinity mask was used, e.g. via 'numactl -C 0-3'. Returns 0 if cannot
+/// be determiend.
+extern unsigned getProcessAvailableParallelism() VL_MT_SAFE;
+
+/// Return getProcessAvailableParallelism if non-zero, otherwise the number of
+/// hardware threads in the host machine.
+extern unsigned getProcessDefaultParallelism() VL_MT_SAFE;
+
+/// Return memory usage in bytes, or 0 if unknown
+extern void memUsageBytes(uint64_t& peakr, uint64_t& currentr) VL_MT_SAFE;
 
 // Internal: Record CPU time, starting point on construction, and current delta from that
 class DeltaCpuTime final {
@@ -675,10 +767,10 @@ namespace vlstd {
 
 template <typename T>
 struct reverse_wrapper final {
-    const T& m_v;
+    const T& m_v;  // Pre-wrapped iterator
 
     explicit reverse_wrapper(const T& a_v)
-        : m_v(a_v) {}
+        : m_v(a_v) {}  // Need () constructor
     auto begin() -> decltype(m_v.rbegin()) { return m_v.rbegin(); }
     auto end() -> decltype(m_v.rend()) { return m_v.rend(); }
 };
@@ -694,13 +786,107 @@ reverse_wrapper<T> reverse_view(const T& v) {
 // Object that is returned by this function is not considered
 // as MT_SAFE and any function call on this object still
 // needs to be `VL_MT_SAFE`.
-template <class T>
+template <typename T>
 T const& as_const(T& v) VL_MT_SAFE {
     return v;
+}
+
+// Utility function
+template <size_t N>
+inline constexpr size_t roundUpToMultipleOf(size_t value) {
+    static_assert((N & (N - 1)) == 0, "'N' must be a power of 2");
+    return (value + N - 1) & ~(N - 1);
 }
 
 };  // namespace vlstd
 
 //=========================================================================
+// Restorer
+
+// For all flavours, 'var' must be a named scalar variable (simple identifier).
+
+// Copy given variable's value on the stack, copy saved value back at end-of-scope.
+// Only usable for trivially copyable types; use VL_RESTORER_COPY/VL_RESTORER_CLEAR for
+// non-trivially copyable types, which are more efficient.
+#define VL_RESTORER(var) \
+    const VRestorerTrivial<typename std::decay_t<decltype(var)>> restorer_##var(var);
+
+// This is the equivalent of VL_RESTORER for non-trivially copyable types. Still more efficient
+// than VL_RESTORER as uses move to restore.
+#define VL_RESTORER_COPY(var) \
+    const VRestorerCopy<typename std::decay_t<decltype(var)>> restorer_##var(var);
+
+// Swap 'var' with a no-args constructed object of the same type, effectively clearing it, then
+// swap back at end-of-scope. No copying involved. Use this e.g. for std containers where they
+// would be .clear()'d right after the VL_RESTORER instance.
+#define VL_RESTORER_CLEAR(var) \
+    const VRestorerClear<typename std::decay_t<decltype(var)>> restorer_##var(var);
+
+// Get const reference to the saved copy
+#define VL_RESTORER_PREV(var) restorer_##var.saved()
+
+// Implementation of VL_RESTORER
+template <typename T>
+class VRestorerTrivial final {
+    static_assert(std::is_trivially_copyable<T>::value,
+                  "Use VL_RESTORER_{COPY,CLEAR} for non trivially copyable types");
+    T& m_ref;  // Reference to object we're saving and restoring
+    const T m_saved;  // Value saved, for later restore
+
+public:
+    explicit VRestorerTrivial(T& val)
+        : m_ref{val}
+        , m_saved{val} {}
+    ~VRestorerTrivial() { m_ref = m_saved; }
+    VL_UNCOPYABLE(VRestorerTrivial);
+    // Must be stack allocated
+    void* operator new(size_t) = delete;
+    void operator delete(void*) = delete;
+
+    const T& saved() const { return m_saved; }
+};
+
+// Implementation of VL_RESTORER_COPY
+template <typename T>
+class VRestorerCopy final {
+    static_assert(!std::is_trivially_copyable<T>::value,
+                  "Use VL_RESTORER for trivially copyable types");
+    T& m_ref;  // Reference to object we're saving and restoring
+    T m_saved;  // Value saved, for later restore
+
+public:
+    explicit VRestorerCopy(T& val)
+        : m_ref{val}
+        , m_saved{val} {}
+    ~VRestorerCopy() { m_ref = std::move(m_saved); }
+    VL_UNCOPYABLE(VRestorerCopy);
+    // Must be stack allocated
+    void* operator new(size_t) = delete;
+    void operator delete(void*) = delete;
+
+    const T& saved() const { return m_saved; }
+};
+
+// Implementation of VL_RESTORER_CLEAR.
+template <typename T>
+class VRestorerClear final {
+    static_assert(!std::is_trivially_copyable<T>::value,
+                  "Use VL_RESTORER for trivially copyable types");
+    T& m_ref;  // Reference to object we're saving and restoring
+    T m_saved{};  // Owns the swapped-out value; starts empty
+
+public:
+    explicit VRestorerClear(T& val)
+        : m_ref{val} {
+        std::swap(m_ref, m_saved);
+    }
+    ~VRestorerClear() { std::swap(m_ref, m_saved); }
+    VL_UNCOPYABLE(VRestorerClear);
+    // Must be stack allocated
+    void* operator new(size_t) = delete;
+    void operator delete(void*) = delete;
+
+    const T& saved() const { return m_saved; }
+};
 
 #endif  // Guard

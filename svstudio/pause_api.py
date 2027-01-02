@@ -11,19 +11,27 @@
 """Client for the SVStudio Verilator fork's HDL-level pause API.
 
 The forked Verilator (``svstudio/thirdparty/verilator``, patch
-``0006-hdl-pause-api``) emits ``VerilatedPause::checkpoint()`` into the
-generated ``main()``.  Every evaluated HDL time slot therefore reaches a
-checkpoint where the model can be frozen *after* ``eval()`` settled that time
-slot -- a consistent HDL state, not an OS-suspended instruction pointer.
+``0002-hdl-pause-and-reverse-debug-api``) emits
+``VerilatedPause::checkpoint()`` into the generated ``main()``.  Every
+evaluated HDL time slot therefore reaches a checkpoint where the model can be
+frozen *after* ``eval()`` settled that time slot -- a consistent HDL state,
+not an OS-suspended instruction pointer.
 
 When a model is started with the pause service enabled, it listens on a
-loopback TCP port and speaks a tiny line protocol::
+loopback TCP port and speaks a tiny line protocol (protocol 2)::
 
-    S: SVSTUDIO_PAUSE 1                      (greeting on connect)
+    S: SVSTUDIO_PAUSE 2                      (greeting on connect)
     C: PAUSE            S: OK state=paused time=120 step=0 stop=-1
     C: STEP 5           S: OK state=running time=120 step=5 stop=-1
     C: RUNTO 1000       S: OK state=running time=120 step=0 stop=1000
-    C: GET TOP.dut.cnt  S: OK name=TOP.dut.cnt width=8 format=bin value=00000101
+    C: BACK 1           S: OK rewinding to=100 state=paused time=100 ...
+    C: REWIND 40        S: OK rewinding to=40 state=paused time=40 ...
+    C: TREE             S: OK {"scopes": [...]}       (SV process/scope tree)
+    C: STACK [focus]    S: OK {"frames": [...]}       (instance/call stack)
+    C: VARS <scope>     S: OK {"scope": "...", "vars": [...]}
+    C: BP SET time 100  S: OK {"breakpoints": [...]}
+    C: BP LIST          S: OK {"breakpoints": [...]}
+    C: GET tb.dut.cnt   S: OK name=tb.dut.cnt width=8 format=bin value=00000101
     C: RESUME           S: OK state=running time=125 step=0 stop=-1
     C: ...              S: ERR <code> <human readable detail>
 
@@ -33,11 +41,19 @@ through Verilator's VPI and needs the model to be verilated with
 ``--vpi --public-flat-rw`` (the ``pause_api`` compile option of the Verilator
 adapter adds both).
 
+Reverse execution (``BACK`` / ``REWIND``) is provided by the fork-based
+snapshot chain enabled with ``SVSTUDIO_PAUSE_REVERSE=1``.  Forward commands
+fork a child to keep running while the parent stays frozen as a snapshot; a
+rewind unwinds the chain to the nearest ancestor at or before the target time.
+This requires POSIX ``fork()`` (Linux/macOS/Cygwin), so ``INFO reverse=1``
+must be checked before offering reverse controls.
+
 This module is pure Python stdlib: no simulator linkage, no OS suspend.
 """
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -48,11 +64,13 @@ import time
 from typing import Any, Dict, List, Optional, Sequence
 
 GREETING_PREFIX = "SVSTUDIO_PAUSE"
+PROTOCOL_VERSION = 2
 
 # Environment knobs understood by the forked Verilator runtime.
 ENV_PORT = "SVSTUDIO_PAUSE_PORT"
 ENV_PORTFILE = "SVSTUDIO_PAUSE_PORTFILE"
 ENV_START_PAUSED = "SVSTUDIO_PAUSE_START_PAUSED"
+ENV_REVERSE = "SVSTUDIO_PAUSE_REVERSE"
 
 _UNIT_EXP = {"s": 0, "ms": -3, "us": -6, "ns": -9, "ps": -12, "fs": -15}
 
@@ -84,11 +102,19 @@ def pause_env(base: Optional[Dict[str, str]] = None,
 
             dirs = [d for d in VerilatorRuntimeMixin._cygwin_bin_candidates()
                     if os.path.isdir(d)]
+            shim = VerilatorRuntimeMixin.ensure_cygwin_dll_shim()
+            if shim:
+                real = {os.path.normcase(os.path.abspath(d)) for d in dirs}
+                dirs = [shim] + [d for d in dirs
+                                 if os.path.normcase(os.path.abspath(d)) not in real]
         except Exception:
             dirs = []
         if dirs:
             cur = env.get("PATH", "")
-            parts = dirs + [p for p in cur.split(os.pathsep) if p]
+            real = {os.path.normcase(os.path.abspath(d))
+                    for d in VerilatorRuntimeMixin._cygwin_bin_candidates()}
+            parts = dirs + [p for p in cur.split(os.pathsep) if p
+                            and os.path.normcase(os.path.abspath(p)) not in real]
             seen = set()
             uniq: List[str] = []
             for p in parts:
@@ -160,8 +186,8 @@ class PauseClient:
         raw, self._buf = self._buf.split(b"\n", 1)
         return raw.decode("utf-8", errors="replace").rstrip("\r")
 
-    def command(self, line: str, timeout: Optional[float] = None) -> Dict[str, Any]:
-        """Send one command; return parsed OK payload or raise PauseApiError."""
+    def raw_command(self, line: str, timeout: Optional[float] = None) -> str:
+        """Send one command and return the raw ``OK ...`` / ``ERR ...`` line."""
         if self._sock is None:
             raise PauseSessionClosed("pause client is closed")
         to = self.timeout if timeout is None else float(timeout)
@@ -173,13 +199,31 @@ class PauseClient:
         reply = self._readline(to)
         while not reply:
             reply = self._readline(to)
+        if reply.startswith("OK") or reply.startswith("ERR"):
+            return reply
+        raise PauseApiError("malformed pause-service reply: %r" % reply)
+
+    def command(self, line: str, timeout: Optional[float] = None) -> Dict[str, Any]:
+        """Send one command; return parsed OK payload or raise PauseApiError."""
+        reply = self.raw_command(line, timeout)
         if reply.startswith("OK"):
             return _parse_ok(reply[2:].strip())
+        rest = reply[3:].strip()
+        code, _, detail = rest.partition(" ")
+        raise PauseApiError("%s: %s" % (code or "error", detail.strip()))
+
+    def json_command(self, line: str, timeout: Optional[float] = None) -> Any:
+        """Send a command whose OK payload is a JSON document."""
+        reply = self.raw_command(line, timeout)
         if reply.startswith("ERR"):
             rest = reply[3:].strip()
             code, _, detail = rest.partition(" ")
             raise PauseApiError("%s: %s" % (code or "error", detail.strip()))
-        raise PauseApiError("malformed pause-service reply: %r" % reply)
+        body = reply[2:].strip()
+        try:
+            return json.loads(body)
+        except ValueError as exc:
+            raise PauseApiError("malformed JSON payload: %r" % body) from exc
 
     # --- session -----------------------------------------------------------
     def close(self) -> None:
@@ -206,7 +250,8 @@ class PauseClient:
         data = self.command("INFO")
         out: Dict[str, Any] = dict(data)
         for key in ("time", "step", "stop", "timeunit", "timeprecision",
-                    "vpi", "port", "pid", "protocol"):
+                    "vpi", "port", "pid", "protocol", "reverse", "bp",
+                    "snapshots"):
             if key in out:
                 try:
                     out[key] = int(out[key])
@@ -314,6 +359,64 @@ class PauseClient:
             raise TypeError("advance() needs cycles=, ticks= or step_ticks=")
         return self.wait_paused(timeout=timeout)
 
+    # --- protocol 2: reverse / introspection / breakpoints -----------------
+    def back(self, steps: int = 1, timeout: Optional[float] = None) -> Dict[str, Any]:
+        """Step backwards ``steps`` distinct HDL time-slot boundaries."""
+        n = int(steps)
+        if n < 1:
+            raise ValueError("back count must be >= 1")
+        # The active process exits with 99; a frozen ancestor answers on the
+        # inherited socket, so a generous timeout is needed for deep chains.
+        to = self.timeout if timeout is None else float(timeout)
+        return _status_ints(self.command("BACK %d" % n, timeout=max(to, 60.0)))
+
+    def rewind(self, ticks: int, timeout: Optional[float] = None) -> Dict[str, Any]:
+        """Move the current simulation time backwards to absolute ``ticks``."""
+        to = self.timeout if timeout is None else float(timeout)
+        return _status_ints(self.command("REWIND %d" % int(ticks),
+                                         timeout=max(to, 60.0)))
+
+    def tree(self) -> Dict[str, Any]:
+        """Return the SV hierarchy / process scope tree at this boundary."""
+        return self.json_command("TREE")
+
+    def vars(self, scope: str) -> Dict[str, Any]:
+        """Return the variables and current values of one hierarchy scope."""
+        return self.json_command("VARS " + str(scope))
+
+    def stack(self, focus: str = "") -> Dict[str, Any]:
+        """Return the instance/call stack chain at this boundary."""
+        line = "STACK" + ((" " + str(focus)) if focus else "")
+        return self.json_command(line)
+
+    def bp_list(self) -> Dict[str, Any]:
+        return self.json_command("BP LIST")
+
+    def bp_clear(self) -> Dict[str, Any]:
+        return self.json_command("BP CLEAR")
+
+    def bp_del(self, bp_id: int) -> Dict[str, Any]:
+        return self.json_command("BP DEL %d" % int(bp_id))
+
+    def bp_set_time(self, ticks: int) -> Dict[str, Any]:
+        return self.json_command("BP SET time %d" % int(ticks))
+
+    def bp_set_signal(self, name: str, value: Optional[str] = None,
+                      op: Optional[str] = None) -> Dict[str, Any]:
+        """Set a value breakpoint on ``name``.
+
+        ``op`` may be ``eq``, ``ne`` or ``changed``; when omitted, ``eq`` is
+        used if ``value`` is given, otherwise ``changed``.
+        """
+        if op is None:
+            op = "eq" if value is not None else "changed"
+        op = str(op).lower()
+        if op == "changed":
+            return self.json_command("BP SET %s changed" % name)
+        if value is None:
+            raise ValueError("value is required for eq/ne breakpoints")
+        return self.json_command("BP SET %s %s %s" % (name, op, value))
+
 
 def _parse_ok(text: str) -> Dict[str, Any]:
     out: Dict[str, Any] = {}
@@ -373,11 +476,12 @@ class LiveSimulation:
                  env: Optional[Dict[str, str]] = None,
                  start_paused: bool = True, timeout: float = 30.0,
                  extra_env: Optional[Dict[str, str]] = None,
-                 stdout=None) -> None:
+                 stdout=None, reverse: bool = False) -> None:
         self.command = [str(c) for c in command]
         self.cwd = cwd
         self._base_env = env
         self.start_paused = bool(start_paused)
+        self.reverse = bool(reverse)
         self.timeout = float(timeout)
         self._extra_env = extra_env
         self._stdout = stdout
@@ -405,6 +509,10 @@ class LiveSimulation:
             env[ENV_START_PAUSED] = "1"
         else:
             env.pop(ENV_START_PAUSED, None)
+        if self.reverse:
+            env[ENV_REVERSE] = "1"
+        else:
+            env.pop(ENV_REVERSE, None)
         if self._extra_env:
             for k, v in self._extra_env.items():
                 env[str(k)] = str(v)
@@ -539,14 +647,15 @@ class LiveSimulation:
 def launch(command: Sequence[str], cwd: Optional[str] = None,
            env: Optional[Dict[str, str]] = None, start_paused: bool = True,
            timeout: float = 30.0,
-           extra_env: Optional[Dict[str, str]] = None) -> LiveSimulation:
+           extra_env: Optional[Dict[str, str]] = None,
+           reverse: bool = False) -> LiveSimulation:
     """Start ``command`` and return a session with an active control client.
 
     The returned :class:`LiveSimulation` owns the process and the connected
     :class:`PauseClient` (``sim.client``).
     """
     sim = LiveSimulation(command, cwd=cwd, env=env, start_paused=start_paused,
-                         timeout=timeout, extra_env=extra_env)
+                         timeout=timeout, extra_env=extra_env, reverse=reverse)
     sim.start()
     try:
         sim.connect()

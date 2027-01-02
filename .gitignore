@@ -96,7 +96,7 @@ _menu_impl_audit.js
 # README are force-tracked so the long-term fork stays reproducible. A parent
 # directory ignore cannot be re-included via "!", so they are staged with
 # `git add -f` (and stay tracked thereafter):
-#   svstudio/thirdparty/verilator/patches/          (0001-0005, our SV-feature patches)
+#   svstudio/thirdparty/verilator/patches/          (0001-0002, v5.054 fork patches)
 #   svstudio/thirdparty/verilator/README.svstudio.md
 svstudio/thirdparty/
 
@@ -121,3 +121,5 @@ playwright-artifacts-*/
 .build.log
 .exe-run.log
 debug.log
+
+svstudio/.runtime/

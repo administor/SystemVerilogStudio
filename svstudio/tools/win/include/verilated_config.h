@@ -3,10 +3,10 @@
 //
 // Code available from: https://verilator.org
 //
-// Copyright 2003-2024 by Wilson Snyder. This program is free software; you can
-// redistribute it and/or modify it under the terms of either the GNU
-// Lesser General Public License Version 3 or the Perl Artistic License
-// Version 2.0.
+// This program is free software; you can redistribute it and/or modify it
+// under the terms of either the GNU Lesser General Public License Version 3
+// or the Perl Artistic License Version 2.0.
+// SPDX-FileCopyrightText: 2003-2026 Wilson Snyder
 // SPDX-License-Identifier: LGPL-3.0-only OR Artistic-2.0
 //
 //*************************************************************************
@@ -22,9 +22,9 @@
 
 /// Verilator version name, e.g. "1.002 2000-01-01"
 // Autoconf substitutes this with the strings from AC_INIT.
-#define VERILATOR_VERSION "5.030.svstudio 2024-10-27"
+#define VERILATOR_VERSION "5.054.svstudio 2026-11-01"
 
 /// Verilator version number as integer
 /// As major * 100000 + minor * 1000, e.g. 1002000 == 1.002
 // Autoconf substitutes this with the strings from AC_INIT.
-#define VERILATOR_VERSION_INTEGER 5.030.svstudio 2024-10-27
+#define VERILATOR_VERSION_INTEGER 5.054.svstudio 2026-11-01

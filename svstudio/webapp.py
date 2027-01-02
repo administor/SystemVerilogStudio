@@ -866,6 +866,7 @@ class Handler(BaseHTTPRequestHandler):
             "waveform": wave_rel,
             "log_file": log_rel,
             "log": log_text[-40000:],
+            "artifact": (getattr(cres, "data", None) or {}).get("artifact", ""),
             "compile_cmd": (getattr(cres, "data", None) or {}).get("command", ""),
             "sim_cmd": (getattr(rres, "data", None) or {}).get("command", ""),
             "summary": dbg.summary(),

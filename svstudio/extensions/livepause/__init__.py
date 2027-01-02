@@ -8,10 +8,11 @@
 # License: Non-commercial use only. Commercial use requires permission.
 # Notice: Developed with the assistance of AI. Development is in progress.
 # ============================================================================
-"""Live Pause -- first-party extension: HDL-level pause control of a running
-simulation.
+"""Live Pause -- first-party extension: Verdi-like interactive HDL debugging
+of a running simulation.
 
-Comes from the SVStudio Verilator fork's patch 0006 (``VerilatedPause``):
+Comes from the SVStudio Verilator fork's patch
+``0002-hdl-pause-and-reverse-debug-api`` (``VerilatedPause``, protocol 2):
 every ``--binary`` model built by SVStudio's Verilator reaches an HDL
 time-slot checkpoint after each ``eval()``.  When started with the pause
 service enabled (the default through :class:`svstudio.pause_api.LiveSimulation`)
@@ -22,17 +23,22 @@ be read through VPI.
 This extension owns the HTTP endpoints -- the IDE trunk stays free of pause
 logic (same pattern as the AI Chat extension, INTERFACES.md §3):
 
-  POST /api/pause/start    {"artifact": "<compiled exe>", "args": [...],
-                            "cwd": "...", "env": {...},
-                            "start_paused": true}
-                           or {"command": ["...exe", "+arg"], ...}
-  POST /api/pause/control  {"cmd": "pause" | "resume" | "step" |
-                                   "run_to" | "step_time",
-                            "cycles": 1, "ticks": 500,
-                            "time": 10, "unit": "ns", "wait": true}
-  POST /api/pause/signal   {"signal": "TOP.dut.counter"}
-  POST /api/pause/status   {}
-  POST /api/pause/stop     {}
+  POST /api/pause/start        {"artifact": "<compiled exe>", "args": [...],
+                                "cwd": "...", "env": {...},
+                                "start_paused": true, "reverse": true}
+                               or {"command": ["...exe", "+arg"], ...}
+  POST /api/pause/control      {"cmd": "pause" | "resume" | "step" |
+                                       "run_to" | "step_time" |
+                                       "back" | "rewind",
+                                "cycles": 1, "ticks": 500,
+                                "time": 10, "unit": "ns", "wait": true}
+  POST /api/pause/signal       {"signal": "tb.dut.counter"}
+  POST /api/pause/inspect      {"what": "tree" | "stack" | "vars",
+                                "scope": "tb.dut", "focus": "..."}
+  POST /api/pause/breakpoints  {"op": "set_time" | "set_signal" | "list" |
+                                "del" | "clear", ...}
+  POST /api/pause/status       {}
+  POST /api/pause/stop         {}
 """
 
 from __future__ import annotations
@@ -58,6 +64,8 @@ MANIFEST = {
             {"method": "POST", "path": "/api/pause/start"},
             {"method": "POST", "path": "/api/pause/control"},
             {"method": "POST", "path": "/api/pause/signal"},
+            {"method": "POST", "path": "/api/pause/inspect"},
+            {"method": "POST", "path": "/api/pause/breakpoints"},
             {"method": "POST", "path": "/api/pause/status"},
             {"method": "POST", "path": "/api/pause/stop"},
         ],
@@ -85,6 +93,9 @@ class LivePauseExtension(Extension):
         ctx.register_route(Route("POST", "/api/pause/start", self._start))
         ctx.register_route(Route("POST", "/api/pause/control", self._control))
         ctx.register_route(Route("POST", "/api/pause/signal", self._signal))
+        ctx.register_route(Route("POST", "/api/pause/inspect", self._inspect))
+        ctx.register_route(Route("POST", "/api/pause/breakpoints",
+                                 self._breakpoints))
         ctx.register_route(Route("POST", "/api/pause/status", self._status))
         ctx.register_route(Route("POST", "/api/pause/stop", self._stop))
 
@@ -145,6 +156,7 @@ class LivePauseExtension(Extension):
             start_paused=bool(data.get("start_paused", True)),
             timeout=float(data.get("timeout", 30.0)),
             extra_env=extra_env,
+            reverse=bool(data.get("reverse", True)),
         )
         try:
             sim.start()
@@ -197,6 +209,14 @@ class LivePauseExtension(Extension):
                 if wait:
                     st = client.wait_paused(timeout=timeout)
                 return {"ok": True, **st}
+            if cmd in ("back", "stepback", "prev"):
+                n = int(data.get("cycles", data.get("steps", data.get("n", 1))))
+                st = client.back(n, timeout=max(timeout, 60.0))
+                return {"ok": True, **st}
+            if cmd in ("rewind", "runback", "goto"):
+                ticks = self._resolve_ticks(client, data)
+                st = client.rewind(ticks, timeout=max(timeout, 60.0))
+                return {"ok": True, **st}
             return {"ok": False, "error": "unknown cmd: " + cmd}
         except Exception as exc:  # noqa: BLE001
             out = self._ended(exc)
@@ -228,6 +248,64 @@ class LivePauseExtension(Extension):
         except Exception as exc:  # noqa: BLE001
             out = self._ended(exc)
             out["signal"] = str(name)
+            return out
+
+    def _inspect(self, ctx: ExtensionContext, data: Optional[Dict[str, Any]] = None):
+        data = data or {}
+        client = self._client()
+        if client is None:
+            return {"ok": False, "error": "no live pause session; call "
+                                          "/api/pause/start first"}
+        what = str(data.get("what") or "tree").lower()
+        try:
+            if what == "tree":
+                return {"ok": True, **client.tree()}
+            if what == "stack":
+                return {"ok": True, **client.stack(str(data.get("focus") or ""))}
+            if what == "vars":
+                scope = data.get("scope") or data.get("name")
+                if not scope:
+                    return {"ok": False, "error": "scope required for vars"}
+                return {"ok": True, **client.vars(str(scope))}
+            return {"ok": False, "error": "unknown inspect what: " + what}
+        except Exception as exc:  # noqa: BLE001
+            out = self._ended(exc)
+            out["what"] = what
+            return out
+
+    def _breakpoints(self, ctx: ExtensionContext,
+                     data: Optional[Dict[str, Any]] = None):
+        data = data or {}
+        client = self._client()
+        if client is None:
+            return {"ok": False, "error": "no live pause session; call "
+                                          "/api/pause/start first"}
+        op = str(data.get("op") or "list").lower()
+        try:
+            if op == "list":
+                return {"ok": True, **client.bp_list()}
+            if op == "clear":
+                return {"ok": True, **client.bp_clear()}
+            if op in ("del", "delete", "remove"):
+                return {"ok": True, **client.bp_del(int(data["id"]))}
+            if op in ("set_time", "time"):
+                ticks = self._resolve_ticks(client, data)
+                return {"ok": True, **client.bp_set_time(ticks)}
+            if op in ("set_signal", "signal", "set"):
+                name = data.get("signal") or data.get("name")
+                if not name:
+                    return {"ok": False, "error": "signal required"}
+                value = data.get("value")
+                bp_op = data.get("bp_op") or data.get("cond")
+                return {"ok": True, **client.bp_set_signal(
+                    str(name),
+                    None if value is None else str(value),
+                    None if bp_op is None else str(bp_op),
+                )}
+            return {"ok": False, "error": "unknown breakpoint op: " + op}
+        except Exception as exc:  # noqa: BLE001
+            out = self._ended(exc)
+            out["op"] = op
             return out
 
     def _status(self, ctx: ExtensionContext, data: Optional[Dict[str, Any]] = None):

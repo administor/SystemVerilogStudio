@@ -197,6 +197,39 @@ def test_i18n_default_english_supports_german_and_chinese():
     assert 'href="theme.css"' in idx
 
 
+def test_bottom_debug_buttons_appear_only_in_verilog_debug():
+    """Status-bar quick buttons are hidden until GUI Debug is entered."""
+    web = REPO_ROOT / "svstudio" / "web"
+    idx = (web / "index.html").read_text(encoding="utf-8")
+    app = (web / "app.js").read_text(encoding="utf-8")
+    theme = (web / "theme.css").read_text(encoding="utf-8")
+    assert 'class="sb-quick hidden" id="sbQuick"' in idx
+    for btn in ("sbCompile", "sbSimulate", "sbWaveform",
+                "sbDbgBack", "sbDbgStep", "sbDbgResume", "sbDbgBp"):
+        assert 'id="%s"' % btn in idx
+    assert ".sb-quick.hidden, .dbg-live-only.hidden { display: none; }" in theme
+    assert "quick.classList.toggle('hidden', !on)" in app
+    assert "$$('.dbg-live-only').forEach" in app
+    for btn in ("debugBack", "debugRewind", "debugStack", "debugAddTimeBp",
+                "tbBack", "tbRewind"):
+        assert 'id="%s"' % btn in idx
+
+
+def test_waveform_live_cursor_sync_and_rewind():
+    """Waveform renders a live vertical NOW line and follows reverse time."""
+    from svstudio import waveform
+    vcd = ("$timescale 1ns $end\n$scope module top $end\n"
+           "$var wire 1 ! clk $end\n$upscope $end\n$enddefinitions $end\n"
+           "#0\n0!\n#5\n1!\n")
+    page = waveform.render_html(waveform.parse_vcd(vcd), "t.vcd")
+    for token in (".cur-live", "NOW ", "st.LIVE", "svstudio:cursor",
+                  "svstudio:cursor-moved", "setLive", "follow!==false"):
+        assert token in page
+    app = (REPO_ROOT / "svstudio" / "web" / "app.js").read_text(encoding="utf-8")
+    assert "type: 'svstudio:cursor'" in app and "live, follow: true" in app
+    assert "svstudio:cursor-moved" in app and "liveControl('rewind'" in app
+
+
 def test_language_setting_backend_default_english():
     from svstudio.user_settings import UserSettings
     assert UserSettings().language == "en"

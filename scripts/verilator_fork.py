@@ -202,9 +202,9 @@ def _apply_patch_queue(base: str, branch: str) -> Tuple[bool, str]:
         if proc.returncode != 0:
             return False, (
                 "patch %d/%d failed: %s\n%s%s\n"
-                "Resolve the conflict in the working tree (conflicted files "
-                "below), then:\n"
-                "  git add <files> && git commit -c REVERT_HEAD\n"
+                "Resolve the conflict in the working tree, stage the resolved "
+                "files with `git add <files>`, then run:\n"
+                "  python scripts/verilator_fork.py continue\n"
                 "or abort with: git checkout -f svstudio  (keeps old fork tip)"
                 % (idx, len(patches), name, proc.stdout, proc.stderr))
         _run(["git", "commit", "-q", "--cleanup=verbatim", "-F", "-"],
@@ -250,17 +250,24 @@ def cmd_sync(args) -> int:
         "svstudio-rebuild")
     ok, err = _apply_patch_queue(base, branch)
     if not ok:
+        _git(["config", "svstudio.pending-base", base])
+        _git(["config", "svstudio.pending-ref", ref])
         print("\nSYNC CONFLICT\n" + err)
         print("old fork tip preserved at branch: backup/" + old_base)
         return 2
+    return _finish_sync(base, ref, args.build)
+
+
+def _finish_sync(base: str, ref: str, do_build: bool) -> int:
     _run(["git", "branch", "-M", FORK_BRANCH])
     _git(["config", "svstudio.basetag", ref])
-    _run(["git", "tag", "-f", "svstudio-base",
-          _git(["rev-parse", "HEAD~" + str(len(_patch_files()))])], check=False)
+    _git(["config", "--unset", "svstudio.pending-base"], check=False)
+    _git(["config", "--unset", "svstudio.pending-ref"], check=False)
+    _run(["git", "tag", "-f", "svstudio-base", base], check=False)
     print("\nsynced: fork branch '%s' = %s + %d patch(es)"
           % (FORK_BRANCH, ref, len(_patch_files())))
     print("  tip: " + _git(["log", "-1", "--format=%h %s"]))
-    if args.build:
+    if do_build:
         script = os.path.join(FORK_DIR, "build_svstudio.sh")
         print("\nbuilding fork (build_svstudio.sh) ...")
         proc = _run(["bash", script], cwd=FORK_DIR, check=False)
@@ -270,6 +277,55 @@ def cmd_sync(args) -> int:
             print("build failed (%d)" % proc.returncode)
             return 3
     return 0
+
+
+def cmd_continue(_args) -> int:
+    """Finish a conflicted ``sync`` after the user resolved and staged files."""
+    if not _has_fork_repo():
+        print("verilator fork repo not initialised: " + FORK_DIR)
+        return 1
+    base = _git(["config", "--get", "svstudio.pending-base"], check=False).strip()
+    ref = _git(["config", "--get", "svstudio.pending-ref"], check=False).strip()
+    if not base or not ref:
+        print("no pending sync conflict (run `sync --ref <tag>` first)")
+        return 1
+    unresolved = _git(["diff", "--name-only", "--diff-filter=U"], check=False).strip()
+    if unresolved:
+        print("unresolved conflicted files:\n" + unresolved)
+        return 1
+    patches = _patch_files()
+    applied = int(_git(["rev-list", "--count", base + "..HEAD"],
+                       check=False).strip() or "0")
+    if applied >= len(patches):
+        print("all patches already committed; finishing sync")
+        return _finish_sync(base, ref, False)
+    staged = _git(["diff", "--cached", "--name-only"], check=False).strip()
+    if staged:
+        subject, message = parse_patch(patches[applied])
+        print("committing resolved patch %d/%d: %s"
+              % (applied + 1, len(patches), subject))
+        _run(["git", "commit", "-q", "--cleanup=verbatim", "-F", "-"],
+             input_text=message)
+        applied += 1
+    else:
+        print("patch %d/%d is already present upstream (nothing to commit; "
+              "delete its .patch file from the queue)" % (applied + 1, len(patches)))
+    for idx, path in enumerate(patches[applied:], applied + 1):
+        subject, message = parse_patch(path)
+        name = os.path.basename(path)
+        proc = _run(["git", "apply", "--index", "--3way",
+                     "--whitespace=nowarn", path], check=False)
+        if proc.returncode != 0:
+            print("\nSYNC CONFLICT\n"
+                  "patch %d/%d failed: %s\n%s%s\n"
+                  "Resolve, `git add <files>`, then run `continue` again."
+                  % (idx, len(patches), name, proc.stdout, proc.stderr))
+            return 2
+        _run(["git", "commit", "-q", "--cleanup=verbatim", "-F", "-"],
+             input_text=message)
+        print("  applied patch %d/%d: %s (commit %s)"
+              % (idx, len(patches), name, _git(["log", "-1", "--format=%h"])))
+    return _finish_sync(base, ref, False)
 
 
 def cmd_export(_args) -> int:
@@ -346,6 +402,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_sync.add_argument("--force", action="store_true",
                         help="sync even with a dirty working tree")
 
+    sub.add_parser("continue",
+                   help="finish a conflicted sync after resolving conflicts")
+
     sub.add_parser("export-patches",
                    help="regenerate patches/*.patch from fork commits")
 
@@ -354,6 +413,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         return cmd_status(args)
     if args.cmd == "sync":
         return cmd_sync(args)
+    if args.cmd == "continue":
+        return cmd_continue(args)
     if args.cmd == "export-patches":
         return cmd_export(args)
     ap.print_help()

@@ -86,6 +86,90 @@ class VerilatorRuntimeMixin:
                 uniq.append(p)
         return uniq
 
+    @staticmethod
+    def ensure_cygwin_dll_shim() -> Optional[str]:
+        """Scratch Cygwin root whose ``cygwin1.dll`` has a distinct NT hash.
+
+        Cygwin derives the name of its ``\\BaseNamedObjects\\cygwin1S5-*``
+        directory from the path of the loaded ``cygwin1.dll``. When a
+        low-integrity Python process starts a Cygwin executable while another
+        integrity level already owns that object, startup fails with
+        ``NtCreateDirectoryObject(...): 0xC0000022``. Loading byte-identical
+        copies of ``cygwin1.dll`` and the Cygwin tools from a distinct scratch
+        root produces a different object name that this process can own, so
+        Verilator (and fork-based reverse debug) runs normally.
+
+        ``etc/fstab`` in the scratch root mounts the host's ``/usr``, ``/lib``,
+        ``/etc`` and ``/home`` so the copied tools still see the real Cygwin
+        installation. The files are copied from the host at runtime; the IDE
+        never ships Cygwin binaries (license rule ROADMAP §6.3).
+
+        Returns the scratch ``bin`` directory to put first on ``PATH`` (and
+        ``None`` when no host Cygwin installation was found).
+        """
+        if os.name != "nt":
+            return None
+        src_bin = ""
+        for b in VerilatorRuntimeMixin._cygwin_bin_candidates():
+            if os.path.isfile(os.path.join(b, "cygwin1.dll")):
+                src_bin = b
+                break
+        if not src_bin:
+            return None
+        src_root = os.path.dirname(src_bin)
+        pkg_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        bases = [os.path.join(pkg_dir, ".runtime"),
+                 os.path.join(os.environ.get("LOCALAPPDATA") or "", "svstudio")]
+        for base in bases:
+            if not base:
+                continue
+            shim = os.path.join(base, "cygroot")
+            dst_bin = os.path.join(shim, "bin")
+            try:
+                os.makedirs(dst_bin, exist_ok=True)
+                os.makedirs(os.path.join(shim, "etc"), exist_ok=True)
+                os.makedirs(os.path.join(shim, "tmp"), exist_ok=True)
+                for fn in os.listdir(src_bin):
+                    if (not fn.lower().endswith((".dll", ".exe"))
+                            and "." in fn):
+                        continue
+                    s = os.path.join(src_bin, fn)
+                    d = os.path.join(dst_bin, fn)
+                    if (not os.path.isfile(d)
+                            or os.path.getsize(d) != os.path.getsize(s)):
+                        shutil.copy2(s, d)
+                fstab_path = os.path.join(shim, "etc", "fstab")
+                posix_root = src_root.replace("\\", "/")
+                # Cygwin's implicit /usr/lib -> <root>/lib mapping must be
+                # redirected explicitly to the host installation, otherwise
+                # g++ cannot find cc1plus under /usr/lib/gcc/...
+                mounts = [
+                    ("usr/include", "/usr/include"),
+                    ("usr/share", "/usr/share"),
+                    ("usr", "/usr"),
+                    ("lib", "/usr/lib"),
+                    ("lib", "/lib"),
+                    ("etc", "/etc"),
+                    ("home", "/home"),
+                    ("tmp", "/tmp"),
+                ]
+                fstab = "\n".join(
+                    "%s/%s %s ntfs binary 0 0" % (posix_root, src_sub, dst)
+                    for src_sub, dst in mounts
+                ) + "\n"
+                try:
+                    with open(fstab_path, "r", encoding="utf-8") as fh:
+                        old = fh.read()
+                except OSError:
+                    old = ""
+                if old != fstab:
+                    with open(fstab_path, "w", encoding="utf-8") as fh:
+                        fh.write(fstab)
+                return dst_bin
+            except OSError:
+                continue
+        return None
+
     def _may_autodiscover(self) -> bool:
         """Whether the Cygwin scan may stand in for the configured binary.
 
@@ -286,6 +370,21 @@ class VerilatorRuntimeMixin:
                        for b in bins if b}
             parts = [p for p in parts
                      if os.path.normcase(os.path.normpath(p)) not in managed]
+            shim = self.ensure_cygwin_dll_shim()
+            if shim:
+                # Prefer the shim root exclusively for Cygwin executables so
+                # no child spawned by make/system() loads the real cygwin1.dll
+                # (whose NT object name collides across integrity levels).
+                real_bins = {os.path.normcase(os.path.normpath(b))
+                             for b in self._cygwin_bin_candidates()
+                             if os.path.isfile(os.path.join(b, "cygwin1.dll"))}
+                bins = [shim] + [b for b in bins
+                                 if os.path.normcase(os.path.normpath(b))
+                                 not in real_bins]
+                managed = {os.path.normcase(os.path.normpath(b)) for b in bins}
+                parts = [p for p in parts
+                         if os.path.normcase(os.path.normpath(p)) not in managed
+                         and os.path.normcase(os.path.normpath(p)) not in real_bins]
             env["PATH"] = os.pathsep.join(list(bins) + parts)
             if "VERILATOR_ROOT" not in env:
                 # A configured verilator_root (tools.toml [simulator.verilator])

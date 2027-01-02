@@ -377,6 +377,7 @@ html,body{margin:0;height:100%;background:#1e1e1e;color:#d4d4d4;
 .axis{fill:#858585;font:10px monospace;text-anchor:middle}
 .cur-a{stroke:#4ec9b0;stroke-width:1.2}
 .cur-b{stroke:#f48771;stroke-width:1.2}
+.cur-live{stroke:#ffd700;stroke-width:1.8}
 .cur-lab{font:10px monospace}
 .sel{fill:rgba(0,122,204,.20);stroke:#007acc;stroke-width:1}
 .rowline{stroke:#2a2a2a;stroke-width:1}
@@ -390,7 +391,7 @@ _VIEWER_JS = r"""
 var D = JSON.parse(document.getElementById('wave-data').textContent);
 var S = D.signals || [], END = Math.max(D.end_time || 1, 1);
 var LABEL = 260, VBW = 1000, PLOT = VBW - LABEL, RULER = 28, ROW = 28;
-var st = {t0:0, t1:END, A:null, B:null, hidden:{}, filter:'', segs:0};
+var st = {t0:0, t1:END, A:null, B:null, LIVE:null, hidden:{}, filter:'', segs:0};
 var svg = document.getElementById('wave-svg');
 var gRuler=document.getElementById('g-ruler'), gNames=document.getElementById('g-names');
 var gWaves=document.getElementById('g-waves'), gCur=document.getElementById('g-cursors');
@@ -505,10 +506,16 @@ function render(){
     cp.push('<text class="cur-lab" x="'+(x+3).toFixed(1)+'" y="'+(RULER+11)+'" fill="'+col+'">'+lab+' '+t+'</text>');
   }
   cursor(st.A,'cur-a','A','#4ec9b0'); cursor(st.B,'cur-b','B','#f48771');
+  if(st.LIVE!=null && st.LIVE>=st.t0 && st.LIVE<=st.t1){
+    var lx=xAt(st.LIVE);
+    cp.push('<line class="cur-live" x1="'+lx.toFixed(1)+'" y1="'+RULER+'" x2="'+lx.toFixed(1)+'" y2="'+H+'"/>');
+    cp.push('<text class="cur-lab" x="'+(lx+3).toFixed(1)+'" y="'+(RULER+22)+'" fill="#ffd700">NOW '+st.LIVE+'</text>');
+  }
   gCur.innerHTML=cp.join('');
   winEl.textContent='t: '+Math.round(st.t0)+' – '+Math.round(st.t1)+'  /  '+END+
     '  ['+(D.timescale||'')+']  zoom ×'+(END/span()).toFixed(1);
-  curEl.innerHTML='<b>A</b> '+(st.A==null?'—':st.A)+'  <b>B</b> '+(st.B==null?'—':st.B)+
+  curEl.innerHTML=(st.LIVE!=null?'<b>LIVE</b> '+st.LIVE+'  ':'')+
+    '<b>A</b> '+(st.A==null?'—':st.A)+'  <b>B</b> '+(st.B==null?'—':st.B)+
     '  <b>Δt</b> '+((st.A!=null&&st.B!=null)?Math.abs(st.A-st.B):'—');
   // signal-name toggle
   Array.prototype.forEach.call(gNames.querySelectorAll('.sig-name'),function(el){
@@ -544,7 +551,8 @@ function zoomAt(f,anchor){
 }
 function panBy(dt){var sp=span();setWindow(st.t0+dt,st.t1+dt);}
 function setCursor(w,t){t=Math.max(0,Math.min(END,Math.round(t)));
-  if(w==='B')st.B=t;else st.A=t;render();}
+  if(w==='B')st.B=t;else{st.A=t;window.parent.postMessage({type:'svstudio:cursor-moved',time:st.A},'*');}
+  render();}
 function bind(){
   document.getElementById('tb-in').onclick=function(){zoomAt(0.5,(st.t0+st.t1)/2);};
   document.getElementById('tb-out').onclick=function(){zoomAt(2,(st.t0+st.t1)/2);};
@@ -605,7 +613,21 @@ function bind(){
   window.addEventListener('resize',function(){render();});
   window.addEventListener('message',function(ev){
     var d=ev.data;
-    if(d&&d.type==='svstudio:cursor'&&d.time!=null){st.A=Math.max(0,Math.min(END,Math.round(d.time)));render();}
+    if(d&&d.type==='svstudio:cursor'&&d.time!=null){
+      var v=Math.max(0,Math.min(END,Math.round(d.time)));
+      st.A=v;
+      if(d.live){
+        st.LIVE=v;
+        if(d.follow!==false){
+          var sp=span(), pad=sp*0.08;
+          if(v<st.t0+pad || v>st.t1-pad){
+            var n0=Math.max(0,Math.min(END-sp,v-sp/2));
+            st.t0=n0; st.t1=n0+sp;
+          }
+        }
+      }
+      render();
+    } else if(d&&d.type==='svstudio:cursor-clear'){st.LIVE=null;render();}
   });
 }
 bind();render();
@@ -613,8 +635,9 @@ bind();render();
 window.__wave={
   setWindow:setWindow,fit:fit,reset:reset,zoomAt:zoomAt,panBy:panBy,
   setCursor:setCursor,
+  setLive:function(t){st.LIVE=(t==null)?null:Math.max(0,Math.min(END,Math.round(t)));render();},
   valueAt:function(idx,t){return S[idx]?valAt(S[idx],t):null;},
-  getState:function(){return {t0:st.t0,t1:st.t1,end:END,A:st.A,B:st.B,
+  getState:function(){return {t0:st.t0,t1:st.t1,end:END,A:st.A,B:st.B,LIVE:st.LIVE,
     dt:(st.A!=null&&st.B!=null)?Math.abs(st.A-st.B):null,
     segs:st.segs,signals:S.length,visible:visible().length,
     zoom:END/span()};}

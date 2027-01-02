@@ -191,6 +191,8 @@ input[type="text"]:focus, input[type="number"]:focus, select:focus, textarea:foc
   transition: none;
 }
 .sb-btn:hover { background: rgba(255, 255, 255, .28); }
+.sb-quick.hidden, .dbg-live-only.hidden { display: none; }
+.sb-sep { width: 1px; height: 14px; margin: 0 4px; background: rgba(255,255,255,.35); }
 .sb-lang {
   height: 18px; padding: 0 4px; font-size: 11px;
   background: rgba(255, 255, 255, .16); color: #fff;

@@ -118,6 +118,10 @@ def debug_compile_opts(opts: Dict[str, Any], compile_options: Any = "") -> Dict[
     out["verilator_extra_args"] = cur + extra
     out["trace"] = True
     out["timing"] = True
+    # Compile the SVStudio Verilator fork's HDL pause/reverse API into the
+    # debug binary (--vpi --public-flat-rw via the adapter), so GUI Debug can
+    # attach a real interactive live session on this exact artifact.
+    out["pause_api"] = True
     return out
 
 

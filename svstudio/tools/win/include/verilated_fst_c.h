@@ -3,10 +3,10 @@
 //
 // Code available from: https://verilator.org
 //
-// Copyright 2001-2024 by Wilson Snyder. This program is free software; you
-// can redistribute it and/or modify it under the terms of either the GNU
-// Lesser General Public License Version 3 or the Perl Artistic License
-// Version 2.0.
+// This program is free software; you can redistribute it and/or modify it
+// under the terms of either the GNU Lesser General Public License Version 3
+// or the Perl Artistic License Version 2.0.
+// SPDX-FileCopyrightText: 2001-2026 Wilson Snyder
 // SPDX-License-Identifier: LGPL-3.0-only OR Artistic-2.0
 //
 //=============================================================================
@@ -34,6 +34,10 @@ typedef uint32_t vlFstEnumHandle;
 
 class VerilatedFstBuffer;
 
+namespace fst {
+class Writer;
+}
+
 //=============================================================================
 // VerilatedFst
 // Base class to create a Verilator FST dump
@@ -49,13 +53,12 @@ private:
     //=========================================================================
     // FST-specific internals
 
-    void* m_fst = nullptr;
+    fst::Writer* m_fst = nullptr;  // FST writer, null if not open
     std::map<uint32_t, vlFstHandle> m_code2symbol;
-    std::map<int, vlFstEnumHandle> m_local2fstdtype;
+    std::map<void*, std::map<int, vlFstEnumHandle>> m_local2fstdtype;
     vlFstHandle* m_symbolp = nullptr;  // same as m_code2symbol, but as an array
     char* m_strbufp = nullptr;  // String buffer long enough to hold maxBits() chars
-
-    bool m_useFstWriterThread = false;  // Whether to use the separate FST writer thread
+    uint64_t m_timeui = 0;  // Time to emit, 0 = not needed
 
     // Prefixes to add to signal names/scope types
     std::vector<std::pair<std::string, VerilatedTracePrefixType>> m_prefixStack{
@@ -73,6 +76,7 @@ protected:
 
     // Called when the trace moves forward to a new time point
     void emitTimeChange(uint64_t timeui) override;
+    void emitTimeChangeMaybe();
 
     // Hooks called from VerilatedTrace
     bool preFullDump() override { return isOpen(); }
@@ -83,7 +87,7 @@ protected:
     void commitTraceBuffer(Buffer*) override;
 
     // Configure sub-class
-    void configure(const VerilatedTraceConfig&) override;
+    void configure(const VerilatedTraceConfig&) override {}
 
 public:
     //=========================================================================
@@ -106,31 +110,77 @@ public:
     //=========================================================================
     // Internal interface to Verilator generated code
 
-    void pushPrefix(const std::string&, VerilatedTracePrefixType);
+    void pushPrefix(const char*, VerilatedTracePrefixType, int left = 0, int right = 0);
     void popPrefix();
 
-    void declEvent(uint32_t code, uint32_t fidx, const char* name, int dtypenum,
-                   VerilatedTraceSigDirection, VerilatedTraceSigKind, VerilatedTraceSigType,
-                   bool array, int arraynum);
-    void declBit(uint32_t code, uint32_t fidx, const char* name, int dtypenum,
-                 VerilatedTraceSigDirection, VerilatedTraceSigKind, VerilatedTraceSigType,
-                 bool array, int arraynum);
-    void declBus(uint32_t code, uint32_t fidx, const char* name, int dtypenum,
-                 VerilatedTraceSigDirection, VerilatedTraceSigKind, VerilatedTraceSigType,
-                 bool array, int arraynum, int msb, int lsb);
-    void declQuad(uint32_t code, uint32_t fidx, const char* name, int dtypenum,
-                  VerilatedTraceSigDirection, VerilatedTraceSigKind, VerilatedTraceSigType,
-                  bool array, int arraynum, int msb, int lsb);
-    void declArray(uint32_t code, uint32_t fidx, const char* name, int dtypenum,
-                   VerilatedTraceSigDirection, VerilatedTraceSigKind, VerilatedTraceSigType,
-                   bool array, int arraynum, int msb, int lsb);
-    void declDouble(uint32_t code, uint32_t fidx, const char* name, int dtypenum,
-                    VerilatedTraceSigDirection, VerilatedTraceSigKind, VerilatedTraceSigType,
-                    bool array, int arraynum);
+    // versions to call when the sig is not array member
+    void declEvent(uint32_t code, const char* name, int dtypenum, VerilatedTraceSigDirection,
+                   VerilatedTraceSigKind, VerilatedTraceSigType);
+    void declBit(uint32_t code, const char* name, int dtypenum, VerilatedTraceSigDirection,
+                 VerilatedTraceSigKind, VerilatedTraceSigType);
+    void declBus(uint32_t code, const char* name, int dtypenum, VerilatedTraceSigDirection,
+                 VerilatedTraceSigKind, VerilatedTraceSigType, int msb, int lsb);
+    void declQuad(uint32_t code, const char* name, int dtypenum, VerilatedTraceSigDirection,
+                  VerilatedTraceSigKind, VerilatedTraceSigType, int msb, int lsb);
+    void declWide(uint32_t code, const char* name, int dtypenum, VerilatedTraceSigDirection,
+                  VerilatedTraceSigKind, VerilatedTraceSigType, int msb, int lsb);
+    void declDouble(uint32_t code, const char* name, int dtypenum, VerilatedTraceSigDirection,
+                    VerilatedTraceSigKind, VerilatedTraceSigType);
+
+    // versions to call when the sig is array member
+    void declEventArray(uint32_t code, const char* name, int dtypenum, VerilatedTraceSigDirection,
+                        VerilatedTraceSigKind, VerilatedTraceSigType, int arraynum);
+    void declBitArray(uint32_t code, const char* name, int dtypenum, VerilatedTraceSigDirection,
+                      VerilatedTraceSigKind, VerilatedTraceSigType, int arraynum);
+    void declBusArray(uint32_t code, const char* name, int dtypenum, VerilatedTraceSigDirection,
+                      VerilatedTraceSigKind, VerilatedTraceSigType, int arraynum, int msb,
+                      int lsb);
+    void declQuadArray(uint32_t code, const char* name, int dtypenum, VerilatedTraceSigDirection,
+                       VerilatedTraceSigKind, VerilatedTraceSigType, int arraynum, int msb,
+                       int lsb);
+    void declWideArray(uint32_t code, const char* name, int dtypenum, VerilatedTraceSigDirection,
+                       VerilatedTraceSigKind, VerilatedTraceSigType, int arraynum, int msb,
+                       int lsb);
+    void declDoubleArray(uint32_t code, const char* name, int dtypenum, VerilatedTraceSigDirection,
+                         VerilatedTraceSigKind, VerilatedTraceSigType, int arraynum);
 
     void declDTypeEnum(int dtypenum, const char* name, uint32_t elements, unsigned int minValbits,
                        const char** itemNamesp, const char** itemValuesp);
 };
+
+// We use macros to drop unused arguments at compile time. This saves code size.
+#define VL_TRACE_PUSH_PREFIX(tracep, name, type, left, right) \
+    tracep->pushPrefix(name, type, left, right);
+#define VL_TRACE_POP_PREFIX(tracep) tracep->popPrefix();
+
+#define VL_TRACE_DECL_EVENT(tracep, code, fidx, name, dtypenum, dir, kind, type) \
+    tracep->declEvent(code, name, dtypenum, dir, kind, type)
+#define VL_TRACE_DECL_BIT(tracep, code, fidx, name, dtypenum, dir, kind, type) \
+    tracep->declBit(code, name, dtypenum, dir, kind, type)
+#define VL_TRACE_DECL_BUS(tracep, code, fidx, name, dtypenum, dir, kind, type, msb, lsb) \
+    tracep->declBus(code, name, dtypenum, dir, kind, type, msb, lsb)
+#define VL_TRACE_DECL_QUAD(tracep, code, fidx, name, dtypenum, dir, kind, type, msb, lsb) \
+    tracep->declQuad(code, name, dtypenum, dir, kind, type, msb, lsb)
+#define VL_TRACE_DECL_WIDE(tracep, code, fidx, name, dtypenum, dir, kind, type, msb, lsb) \
+    tracep->declWide(code, name, dtypenum, dir, kind, type, msb, lsb)
+#define VL_TRACE_DECL_DOUBLE(tracep, code, fidx, name, dtypenum, dir, kind, type) \
+    tracep->declDouble(code, name, dtypenum, dir, kind, type)
+
+#define VL_TRACE_DECL_EVENT_ARRAY(tracep, code, fidx, name, dtypenum, dir, kind, type, arraynum) \
+    tracep->declEventArray(code, name, dtypenum, dir, kind, type, arraynum)
+#define VL_TRACE_DECL_BIT_ARRAY(tracep, code, fidx, name, dtypenum, dir, kind, type, arraynum) \
+    tracep->declBitArray(code, name, dtypenum, dir, kind, type, arraynum)
+#define VL_TRACE_DECL_BUS_ARRAY(tracep, code, fidx, name, dtypenum, dir, kind, type, arraynum, \
+                                msb, lsb) \
+    tracep->declBusArray(code, name, dtypenum, dir, kind, type, arraynum, msb, lsb)
+#define VL_TRACE_DECL_QUAD_ARRAY(tracep, code, fidx, name, dtypenum, dir, kind, type, arraynum, \
+                                 msb, lsb) \
+    tracep->declQuadArray(code, name, dtypenum, dir, kind, type, arraynum, msb, lsb)
+#define VL_TRACE_DECL_WIDE_ARRAY(tracep, code, fidx, name, dtypenum, dir, kind, type, arraynum, \
+                                 msb, lsb) \
+    tracep->declWideArray(code, name, dtypenum, dir, kind, type, arraynum, msb, lsb)
+#define VL_TRACE_DECL_DOUBLE_ARRAY(tracep, code, fidx, name, dtypenum, dir, kind, type, arraynum) \
+    tracep->declDoubleArray(code, name, dtypenum, dir, kind, type, arraynum)
 
 #ifndef DOXYGEN
 // Declare specialization here as it's used in VerilatedFstC just below
@@ -156,12 +206,11 @@ class VerilatedFstBuffer VL_NOT_FINAL {
     friend VerilatedFst;
     friend VerilatedFst::Super;
     friend VerilatedFst::Buffer;
-    friend VerilatedFst::OffloadBuffer;
 
     VerilatedFst& m_owner;  // Trace file owning this buffer. Required by subclasses.
 
     // The FST file handle
-    void* const m_fst = m_owner.m_fst;
+    fst::Writer* const m_fst = m_owner.m_fst;
     // code to fstHande map, as an array
     const vlFstHandle* const m_symbolp = m_owner.m_symbolp;
     // String buffer long enough to hold maxBits() chars
@@ -179,11 +228,11 @@ class VerilatedFstBuffer VL_NOT_FINAL {
     // called from only one place (the full* methods), so always inline them.
     VL_ATTR_ALWINLINE void emitEvent(uint32_t code);
     VL_ATTR_ALWINLINE void emitBit(uint32_t code, CData newval);
-    VL_ATTR_ALWINLINE void emitCData(uint32_t code, CData newval, int bits);
-    VL_ATTR_ALWINLINE void emitSData(uint32_t code, SData newval, int bits);
-    VL_ATTR_ALWINLINE void emitIData(uint32_t code, IData newval, int bits);
-    VL_ATTR_ALWINLINE void emitQData(uint32_t code, QData newval, int bits);
-    VL_ATTR_ALWINLINE void emitWData(uint32_t code, const WData* newvalp, int bits);
+    VL_ATTR_ALWINLINE void emitCData(uint32_t code, CData newval, int);
+    VL_ATTR_ALWINLINE void emitSData(uint32_t code, SData newval, int);
+    VL_ATTR_ALWINLINE void emitIData(uint32_t code, IData newval, int);
+    VL_ATTR_ALWINLINE void emitQData(uint32_t code, QData newval, int);
+    VL_ATTR_ALWINLINE void emitWData(uint32_t code, WDataInP newval, int);
     VL_ATTR_ALWINLINE void emitDouble(uint32_t code, double newval);
 };
 

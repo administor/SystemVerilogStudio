@@ -91,7 +91,9 @@
     <button class="tb-btn ghost" id="tbRunOpts" type="button" data-i18n-title="tb.runOpts" title="Run options (txt)"><span class="codicon codicon-settings-gear"></span> <span data-i18n="tb.runOpts">Run Options</span></button>
     <span class="tb-sep"></span>
     <button class="tb-btn ghost dbg-only" id="tbRestart" type="button" data-i18n-title="tb.restart" title="Restart debug"><span class="codicon codicon-refresh"></span></button>
+    <button class="tb-btn ghost dbg-only dbg-live-only hidden" id="tbBack" type="button" title="Reverse one HDL boundary"><span class="codicon codicon-debug-step-back"></span> <span>Back</span></button>
     <button class="tb-btn ghost dbg-only" id="tbStep" type="button" data-i18n-title="tb.step" title="Step to next event"><span class="codicon codicon-debug-step-over"></span> <span data-i18n="tb.step">Step</span></button>
+    <button class="tb-btn ghost dbg-only dbg-live-only hidden" id="tbRewind" type="button" title="Rewind to waveform cursor"><span class="codicon codicon-history"></span> <span>Rewind</span></button>
     <button class="tb-btn ghost dbg-only" id="tbContinue" type="button" data-i18n-title="tb.continue" title="Continue to next breakpoint"><span class="codicon codicon-debug-continue"></span> <span data-i18n="tb.continue">Continue</span></button>
     <button class="tb-btn ghost dbg-only" id="tbFinish" type="button" data-i18n-title="tb.finish" title="Finish simulation"><span class="codicon codicon-debug-step-out"></span></button>
     <span class="tb-sep"></span>
@@ -249,23 +251,30 @@
               <span class="view-sub" id="debugSummary"></span>
               <span class="header-actions">
                 <button id="debugStart" class="codicon-btn" data-i18n-title="debug.start" title="Compile + run with UVM trace"><span class="codicon codicon-play"></span> <span data-i18n="debug.start">Start Debug</span></button>
+                <button id="debugBack" class="codicon-btn dbg-live-only hidden" title="Reverse one HDL boundary (Back)"><span class="codicon codicon-debug-step-back"></span> Back</button>
                 <button id="debugStep" class="codicon-btn" data-i18n-title="tb.step" title="Step to next event"><span class="codicon codicon-debug-step-over"></span></button>
                 <button id="debugContinue" class="codicon-btn" data-i18n-title="tb.continue" title="Continue to breakpoint"><span class="codicon codicon-debug-continue"></span></button>
+                <button id="debugRewind" class="codicon-btn dbg-live-only hidden" title="Rewind to the current waveform cursor time"><span class="codicon codicon-history"></span> Rewind</button>
                 <button id="debugFinish" class="codicon-btn" data-i18n-title="tb.finish" title="Finish"><span class="codicon codicon-debug-step-out"></span></button>
                 <button id="debugAddBp" class="codicon-btn" data-i18n-title="debug.addBp" title="Add breakpoint at current time"><span class="codicon codicon-circle-filled"></span> <span data-i18n="debug.addBp">Breakpoint</span></button>
+                <input id="debugBpTime" class="search-ext dbg-live-only hidden" type="number" min="0" step="1" placeholder="Breakpoint time (ticks)" title="Absolute time breakpoint (ticks)" style="width:150px">
+                <button id="debugAddTimeBp" class="codicon-btn dbg-live-only hidden" title="Set time breakpoint">+ Time BP</button>
+                <button id="debugClearBps" class="codicon-btn dbg-live-only hidden" title="Clear all breakpoints">Clear BP</button>
               </span>
             </div>
             <div class="debug-body">
               <div class="debug-col debug-hier">
-                <div class="debug-col-title" data-i18n="debug.hierarchy">Hierarchy / UVM</div>
+                <div class="debug-col-title" data-i18n="debug.hierarchy">Hierarchy / SV Process Tree</div>
                 <div id="debugTree" class="debug-tree"></div>
+                <div class="debug-col-title">Call / Instance Stack</div>
+                <div id="debugStack" class="debug-tree"></div>
               </div>
               <div class="debug-col debug-src">
                 <div class="debug-col-title" data-i18n="debug.source">RTL Source</div>
                 <div id="debugSource" class="debug-source"><pre data-i18n="debug.empty">Start debug or double-click a waveform signal to jump to RTL source.</pre></div>
               </div>
               <div class="debug-col debug-insp">
-                <div class="debug-col-title" data-i18n="debug.signals">Signals @ Cursor</div>
+                <div class="debug-col-title" data-i18n="debug.signals">Variables @ Cursor</div>
                 <div id="debugSignals" class="debug-signals"></div>
                 <div class="debug-col-title" data-i18n="debug.uvm">UVM Debug</div>
                 <div id="debugUvm" class="debug-uvm"></div>
@@ -349,10 +358,16 @@
       <span id="sbBranch" class="codicon codicon-source-control"> <span data-i18n="status.mainBranch">main</span></span>
       <span id="sbFile"><span class="codicon codicon-file"></span> <span data-i18n="status.noFile">No file</span></span>
       <span id="sbStatus" class="sb-status"></span>
-      <span class="sb-quick">
+      <!-- Bottom quick buttons only appear while a Verilog debug session is active. -->
+      <span class="sb-quick hidden" id="sbQuick">
         <button id="sbCompile" class="sb-btn codicon codicon-gear" type="button" data-i18n-title="welcome.compile" title="Compile"></button>
         <button id="sbSimulate" class="sb-btn codicon codicon-play" type="button" data-i18n-title="welcome.simulate" title="Simulate"></button>
         <button id="sbWaveform" class="sb-btn codicon codicon-pulse" type="button" data-i18n-title="welcome.waveform" title="Waveform &amp; Log"></button>
+        <span class="sb-sep dbg-live-only hidden"></span>
+        <button id="sbDbgBack" class="sb-btn codicon codicon-debug-step-back dbg-live-only hidden" type="button" title="Reverse one HDL boundary (Back)"></button>
+        <button id="sbDbgStep" class="sb-btn codicon codicon-debug-step-over dbg-live-only hidden" type="button" title="Step forward one HDL boundary"></button>
+        <button id="sbDbgResume" class="sb-btn codicon codicon-debug-continue dbg-live-only hidden" type="button" title="Continue / pause live simulation"></button>
+        <button id="sbDbgBp" class="sb-btn codicon codicon-circle-filled dbg-live-only hidden" type="button" title="Set breakpoint at current simulation time"></button>
       </span>
     </div>
     <div class="sb-right">

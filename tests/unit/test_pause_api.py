@@ -42,8 +42,10 @@ from svstudio.adapters.sim_verilator import VerilatorSimulatorAdapter  # noqa: E
 from svstudio.extensions.livepause import LivePauseExtension  # noqa: E402
 from svstudio.extensions.testing import StubExtensionContext  # noqa: E402
 
-_CYGWIN_FORK_BIN = "C:/cygwin64/home/AI/verilator/bin/verilator_bin.exe"
-_CYGWIN_FORK_ROOT = "/cygdrive/c/cygwin64/home/AI/verilator"
+# The bundled v5.054 fork binary/include is the canonical runtime under test.
+_TOOLS_WIN = os.path.join(_ROOT, "svstudio", "tools", "win")
+_CYGWIN_FORK_BIN = os.path.join(_TOOLS_WIN, "verilator_bin.exe")
+_CYGWIN_FORK_ROOT = "/cygdrive/" + _TOOLS_WIN[0].lower() + _TOOLS_WIN[2:].replace("\\", "/")
 
 
 # ---------------------------------------------------------------------------
@@ -229,6 +231,36 @@ def test_client_info_ticks_and_ping():
     assert svc.received == ["INFO", "PING"]
 
 
+def test_client_protocol2_reverse_introspection_and_breakpoints():
+    svc = _MiniService([
+        "OK state=paused time=0 step=0 stop=-1 timeunit=-12 "
+        "timeprecision=-12 vpi=1 reverse=1 bp=0 snapshots=1 protocol=2",
+        "OK rewinding to=15 state=paused time=15 step=0 stop=-1",
+        "OK rewinding to=5 state=paused time=5 step=0 stop=-1",
+        'OK {"scopes":[{"name":"pause_tb","parent":"","type":"module","vars":2}]}',
+        'OK {"scope":"pause_tb","vars":[{"name":"pause_tb.clk","value":1}]}',
+        'OK {"time":15,"chain":[{"scope":"pause_tb","vars":2}]}',
+        'OK {"breakpoints":[]}',
+        'OK {"breakpoints":[{"id":1,"kind":"time","time":30}]}',
+        'OK {"breakpoints":[]}',
+    ])
+    with pause_api.PauseClient(svc.port, timeout=3.0) as c:
+        info = c.info(refresh=True)
+        assert info["protocol"] == 2 and info["reverse"] == 1
+        assert c.back(1)["time"] == 15
+        assert c.rewind(5)["time"] == 5
+        assert c.tree()["scopes"][0]["name"] == "pause_tb"
+        assert c.vars("pause_tb")["vars"][0]["name"] == "pause_tb.clk"
+        assert c.stack()["chain"][0]["scope"] == "pause_tb"
+        assert c.bp_list()["breakpoints"] == []
+        assert c.bp_set_time(30)["breakpoints"][0]["time"] == 30
+        assert c.bp_clear()["breakpoints"] == []
+    assert svc.received == [
+        "INFO", "BACK 1", "REWIND 5", "TREE", "VARS pause_tb", "STACK",
+        "BP LIST", "BP SET time 30", "BP CLEAR",
+    ]
+
+
 def test_client_closed_session_raises():
     svc = _MiniService([])
     c = pause_api.PauseClient(svc.port, timeout=3.0)
@@ -361,6 +393,7 @@ def test_livepause_extension_routes_and_errors():
     ctx = StubExtensionContext()
     ext.activate(ctx)
     for path in ("/api/pause/start", "/api/pause/control", "/api/pause/signal",
+                 "/api/pause/inspect", "/api/pause/breakpoints",
                  "/api/pause/status", "/api/pause/stop"):
         assert ctx.get_route("POST", path) is not None
     r = ctx.get_route("POST", "/api/pause/start")
@@ -471,6 +504,23 @@ def test_real_fork_pause_api_end_to_end(tmp_path):
         assert st25["state"] == "paused" and st25["time"] == t25
         assert c.signal("TOP.counter")["value"] == 3
         assert c.signal("TOP.rst_n")["value"] == 1
+        # protocol 2: reverse, hierarchy/stack/vars and time breakpoints.
+        info = c.info(refresh=True)
+        assert info["protocol"] == 2 and info["reverse"] == 1 and info["vpi"] == 1
+        tree = c.tree()
+        assert any(s["name"] == "pause_tb" for s in tree["scopes"])
+        assert c.vars("pause_tb")["vars"]
+        assert c.stack()["chain"]
+        back = c.back(1)
+        assert back["time"] < st25["time"]
+        assert c.status()["time"] == back["time"]
+        bp_ticks = c.ticks(60, "ns")
+        bp = c.bp_set_time(bp_ticks)
+        assert bp["breakpoints"] and bp["breakpoints"][0]["time"] == bp_ticks
+        assert c.resume()["state"] == "running"
+        hit = c.wait_paused(timeout=15.0)
+        assert hit["time"] == bp_ticks and hit.get("bp", "") == ("1@%d" % bp_ticks)
+        assert c.bp_clear()["breakpoints"] == []
         assert c.resume()["state"] == "running"
         assert sim.wait(timeout=30.0) == 0
         assert "PAUSE_TEST_DONE counter=20" in sim.log_tail(4000)

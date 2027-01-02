@@ -53,6 +53,10 @@ const State = {
   debugTime: 0,         // current debug cursor time
   debugBreakpoints: [], // [{kind:'time'|'signal'|'severity'|'phase', ...}]
   debugSignal: "",      // signal selected in waveform / hierarchy
+  waveCursor: null,     // user-selected waveform A cursor (absolute ticks)
+  livePause: null,      // /api/pause/start session descriptor
+  liveInfo: null,       // protocol-2 INFO from the live pause service
+  liveMode: false,      // true when GUI Debug is attached to a live session
   // Ask the toolchain to narrate its build (iverilog -v). Off by default —
   // a normal compile stays quiet; users chasing a build issue turn it on
   // from Run > 详细编译日志. Persisted so the choice survives a reload.
@@ -3598,8 +3602,13 @@ async function showAboutDialog() {
  * ====================================================================== */
 function setDebugControls(on) {
   $$('#verdiToolbar .dbg-only').forEach(b => { b.disabled = !on; });
+  // Bottom status-bar quick buttons only appear once Verilog debugging starts.
+  const quick = $("#sbQuick");
+  if (quick) quick.classList.toggle('hidden', !on);
+  const live = !!(on && State.liveMode);
+  $$('.dbg-live-only').forEach(b => b.classList.toggle('hidden', !live));
   const info = $("#tbDebugInfo");
-  if (info) info.textContent = on ? ('t=' + State.debugTime) : '';
+  if (info) info.textContent = on ? ('t=' + State.debugTime + (live ? ' · LIVE' : '')) : '';
 }
 
 function showOptionsDialog(which) {
@@ -3647,9 +3656,19 @@ function wireToolbar() {
   bind('#tbCompileOpts', () => showOptionsDialog('compile'));
   bind('#tbRunOpts', () => showOptionsDialog('run'));
   bind('#tbRestart', () => debugStep('restart'));
+  bind('#tbBack', () => liveControl('back', { cycles: 1 }));
   bind('#tbStep', () => debugStep('next_event'));
   bind('#tbContinue', () => debugStep('continue'));
+  bind('#tbRewind', () => liveRewindToCursor());
   bind('#tbFinish', () => debugStep('finish'));
+  // Bottom status-bar quick buttons (visible only in debug mode).
+  bind('#sbCompile', () => doRunCompile());
+  bind('#sbSimulate', () => doRunSimulate());
+  bind('#sbWaveform', () => switchView('waveform', false));
+  bind('#sbDbgBack', () => liveControl('back', { cycles: 1 }));
+  bind('#sbDbgStep', () => debugStep('next_event'));
+  bind('#sbDbgResume', () => liveToggleResume());
+  bind('#sbDbgBp', () => addDebugBreakpoint({ kind: 'time', time: State.debugTime }));
   const link = $('#tbSourceLink');
   if (link) link.onclick = () => {
     State.sourceLink = !State.sourceLink;
@@ -3661,10 +3680,18 @@ function wireToolbar() {
 
 function wireDebugView() {
   bindDebug('#debugStart', () => startDebug());
+  bindDebug('#debugBack', () => liveControl('back', { cycles: 1 }));
   bindDebug('#debugStep', () => debugStep('next_event'));
   bindDebug('#debugContinue', () => debugStep('continue'));
+  bindDebug('#debugRewind', () => liveRewindToCursor());
   bindDebug('#debugFinish', () => debugStep('finish'));
   bindDebug('#debugAddBp', () => addDebugBreakpoint());
+  bindDebug('#debugAddTimeBp', () => {
+    const el = $('#debugBpTime');
+    const v = el && el.value !== '' ? Number(el.value) : State.debugTime;
+    addDebugBreakpoint({ kind: 'time', time: v });
+  });
+  bindDebug('#debugClearBps', () => liveClearBreakpoints());
 }
 function bindDebug(sel, fn) { const el = $(sel); if (el) el.onclick = fn; }
 
@@ -3688,11 +3715,14 @@ async function gotoSource(signal, time) {
     setStatus(t('未找到信号对应的源码：') + signal, false);
   }
 }
-function syncWaveformCursor(time) {
+function syncWaveformCursor(time, opts) {
+  const live = !!(opts && opts.live);
   try {
     const fr = $('#waveformFrame');
     if (fr && fr.contentWindow) {
-      fr.contentWindow.postMessage({ type: 'svstudio:cursor', time }, '*');
+      fr.contentWindow.postMessage({
+        type: 'svstudio:cursor', time, live, follow: true
+      }, '*');
     }
   } catch (_) {}
 }
@@ -3808,7 +3838,7 @@ function renderDebugState(st, logText) {
   if (st.messages && st.messages.length) {
     renderDebugUvm({ messages: st.messages.slice(-30) });
   }
-  syncWaveformCursor(st.time);
+  syncWaveformCursor(st.time, { live: State.liveMode });
   if (st.hits && st.hits.length) {
     setStatus(t('断点已命中：') + 't=' + st.time, true);
   }
@@ -3818,7 +3848,12 @@ async function startDebug() {
   if (!State.root) { setStatus('请先打开一个项目', false); return; }
   const top = await resolveRunTop();
   if (top === null) return;
-  setStatus('启动 GUI 调试（UVM 跟踪）…');
+  // Stop any previous live pause session before starting a new debug build.
+  if (State.liveMode) {
+    try { await apiPost('/api/pause/stop', {}); } catch (_) {}
+    State.liveMode = false; State.livePause = null; State.liveInfo = null;
+  }
+  setStatus('启动 GUI 调试（UVM 跟踪 + 实时交互）…');
   try {
     const r = await apiPost('/api/debug/start', {
       opts: buildRunOpts(top), ...optionPayload()
@@ -3840,16 +3875,250 @@ async function startDebug() {
     renderDebugUvm(uvm);
     renderDebugBreakpoints();
     renderDebugState(r.state, r.log || '');
-    setDebugControls(true);
     if (r.waveform) openWaveformInline(r.waveform);
-    setStatus(t('已启动 GUI 调试（UVM 跟踪）'), true);
+    // Attach a real HDL-level live pause/reverse session on the very binary
+    // just compiled by /api/debug/start (pause_api=True -> --vpi --public-flat-rw).
+    // If the host cannot run fork()-based snapshots, GUI Debug still works in
+    // offline VCD/UVM mode with the bottom debug buttons active.
+    if (r.artifact) await attachLiveDebug(r.artifact, r.run_args || []);
+    setDebugControls(true);
+    setStatus(State.liveMode
+      ? t('已启动 GUI 调试（实时反向 / 断点 / 变量 / 波形同步）')
+      : t('已启动 GUI 调试（UVM 跟踪）'), true);
   } catch (e) {
     setStatus(t('调试启动失败：') + e.message, false);
   }
 }
 
+/* ---- Live HDL pause / reverse debug (Verilator fork protocol 2) -------- */
+function isLiveDebug() {
+  return !!(State.liveMode && State.livePause && State.livePause.alive);
+}
+function pauseRequest(path, body) {
+  return apiPost('/api/pause/' + path, body || {});
+}
+function liveRunArgs() {
+  const tokens = (State.runOptions || '').split(/\s+/)
+    .map(s => s.trim()).filter(s => s && !s.startsWith('#'));
+  return tokens;
+}
+async function attachLiveDebug(artifact, runArgs) {
+  try {
+    const lr = await pauseRequest('start', {
+      artifact,
+      cwd: State.root,
+      start_paused: true,
+      reverse: true,
+      args: runArgs && runArgs.length ? runArgs : liveRunArgs(),
+    });
+    if (!lr || !lr.ok) {
+      State.liveMode = false;
+      setStatus('实时反向调试不可用（使用离线 VCD 调试）：' +
+        ((lr && lr.error) || 'unknown'), false);
+      return false;
+    }
+    State.livePause = lr.session || {};
+    State.liveInfo = lr.info || {};
+    State.liveMode = true;
+    State.debugTime = Number((lr.status && lr.status.time) || 0);
+    await refreshLiveInspection();
+    return true;
+  } catch (e) {
+    State.liveMode = false;
+    setStatus('实时反向调试不可用（使用离线 VCD 调试）：' + e.message, false);
+    return false;
+  }
+}
+function renderLiveTree(tree) {
+  const box = $('#debugTree');
+  if (!box || !tree) return;
+  // Protocol 2 TREE returns a flat scope list with `parent`; nest it by name.
+  const scopes = tree.scopes || tree.children || [];
+  const byName = new Map();
+  scopes.forEach(s => byName.set(s.name || s.path, Object.assign({}, s, { children: [] })));
+  const roots = [];
+  byName.forEach(node => {
+    const p = node.parent ? byName.get(node.parent) : null;
+    if (p) p.children.push(node);
+    else roots.push(node);
+  });
+  const walk = (nodes, depth) => (nodes || []).map(n => {
+    const name = n.name || n.path || '';
+    const path = n.path || n.full || name;
+    const vars = Number(n.vars || n.signals || 0);
+    return '<div class="dt-node" data-scope="' + esc(path) + '" style="padding-left:' +
+      (4 + depth * 12) + 'px"><span class="codicon codicon-symbol-' +
+      (vars ? 'namespace' : 'struct') + '"></span> ' + esc(name) +
+      '<span class="dt-mod">(' + esc(n.type || 'scope') + (vars ? ' · ' + vars + ' var' : '') + ')</span></div>' +
+      walk(n.children, depth + 1);
+  }).join('');
+  box.innerHTML = walk(roots, 0) || '<div style="color:#858585">无层次信息</div>';
+  $$('.dt-node', box).forEach(el => {
+    el.onclick = () => {
+      $$('.dt-node', box).forEach(x => x.classList.remove('active'));
+      el.classList.add('active');
+      showLiveVars(el.dataset.scope);
+    };
+  });
+}
+function renderLiveStack(stack) {
+  const box = $('#debugStack');
+  if (!box || !stack) return;
+  const frames = stack.frames || stack.stack || stack.chain || [];
+  let html = '';
+  if (stack.bp) html += '<div class="dt-node" style="color:#f48771">● BP ' + esc(stack.bp) + '</div>';
+  html += frames.map((f, i) =>
+    '<div class="dt-node" style="padding-left:' + (4 + i * 10) + 'px">' +
+    '<span class="codicon codicon-symbol-event"></span> #' + i + ' ' +
+    esc(typeof f === 'string' ? f : (f.scope || f.name || f.instance || JSON.stringify(f))) +
+    (f && f.vars ? ' <span class="dt-mod">(' + esc(f.vars) + ' var)</span>' : '') +
+    '</div>').join('');
+  if (stack.checkpoints != null) {
+    html += '<div class="dt-node" style="color:#858585">checkpoints=' +
+      esc(stack.checkpoints) + ' · snapshot_depth=' + esc(stack.depth) + '</div>';
+  }
+  box.innerHTML = html || '<div style="color:#858585">无堆栈信息</div>';
+}
+function renderLiveVars(data) {
+  const box = $('#debugSignals');
+  if (!box || !data) return;
+  const vars = data.vars || [];
+  box.innerHTML = vars.map(v =>
+    '<div class="debug-kv" data-sig="' + esc(v.name || '') + '"><span class="k">' +
+    esc(v.name || '') + '</span><span class="v">' +
+    esc(v.value != null ? v.value : (v.bits || '')) + '</span></div>'
+  ).join('') || '<div style="color:#858585">无变量值</div>';
+}
+function renderLiveBps(data) {
+  const box = $('#debugBreakpoints');
+  if (!box || !data) return;
+  const bps = data.breakpoints || [];
+  State.debugBreakpoints = bps;
+  box.innerHTML = bps.map((b, i) =>
+    '<div class="bp-row" data-id="' + esc(b.id != null ? b.id : i) + '">' +
+    esc(b.kind || 'time') + ': ' + esc(b.name || 'time') +
+    (b.value ? '==' + esc(b.value) : '') +
+    (b.time != null ? ' @ t=' + esc(b.time) : '') + '</div>'
+  ).join('') || '<div style="color:#858585">在工具栏点断点按钮添加时间/信号断点</div>';
+  $$('.bp-row', box).forEach(el => {
+    el.onclick = async () => {
+      try { await pauseRequest('breakpoints', { op: 'del', id: Number(el.dataset.id) });
+        await refreshLiveInspection(); } catch (_) {}
+    };
+  });
+}
+async function showLiveVars(scope) {
+  if (!isLiveDebug() || !scope) return;
+  try {
+    const r = await pauseRequest('inspect', { what: 'vars', scope });
+    if (r && r.ok) renderLiveVars(r);
+  } catch (_) {}
+}
+async function refreshLiveInspection() {
+  if (!isLiveDebug()) return;
+  const results = await Promise.allSettled([
+    pauseRequest('inspect', { what: 'tree' }),
+    pauseRequest('inspect', { what: 'stack' }),
+    pauseRequest('breakpoints', { op: 'list' }),
+  ]);
+  const tree = results[0].status === 'fulfilled' ? results[0].value : null;
+  const stack = results[1].status === 'fulfilled' ? results[1].value : null;
+  const bps = results[2].status === 'fulfilled' ? results[2].value : null;
+  if (tree && tree.ok) {
+    renderLiveTree(tree);
+    const first = (tree.scopes || [])[0];
+    if (first) await showLiveVars(first.path || first.name);
+  }
+  if (stack && stack.ok) renderLiveStack(stack);
+  if (bps && bps.ok) renderLiveBps(bps);
+  renderDebugState({ time: State.debugTime, signals: {} }, null);
+}
+function renderLiveState() {
+  const tEl = $('#debugTime'), info = $('#tbDebugInfo');
+  if (tEl) tEl.textContent = State.debugTime;
+  if (info) info.textContent = 't=' + State.debugTime + ' · LIVE';
+  syncWaveformCursor(State.debugTime, { live: true });
+  refreshLiveInspection();
+}
+async function liveControl(cmd, body) {
+  if (!isLiveDebug()) { setStatus('无实时调试会话', false); return false; }
+  try {
+    const r = await pauseRequest('control',
+      Object.assign({ cmd, wait: true, timeout: 60 }, body || {}));
+    if (!r || !r.ok) {
+      setStatus('实时调试失败：' + ((r && r.error) || 'unknown'), false);
+      return false;
+    }
+    if (r.time != null) State.debugTime = Number(r.time);
+    if (r.bp) setStatus('断点已命中：' + r.bp, true);
+    renderLiveState();
+    return true;
+  } catch (e) { setStatus('实时调试失败：' + e.message, false); return false; }
+}
+async function liveRewindToCursor() {
+  if (!isLiveDebug()) { setStatus('无实时调试会话', false); return; }
+  const target = State.waveCursor;
+  if (target == null || target >= State.debugTime) {
+    setStatus('请先在波形上点选一个过去的时刻（A 光标），再执行 Rewind', false);
+    return;
+  }
+  await liveControl('rewind', { ticks: target });
+}
+async function liveToggleResume() {
+  if (!isLiveDebug()) { setStatus('无实时调试会话', false); return; }
+  try {
+    const st = await pauseRequest('control', { cmd: 'status' });
+    if (st && st.state === 'paused') {
+      const r = await pauseRequest('control', { cmd: 'resume', wait: false });
+      if (!r || !r.ok) throw new Error((r && r.error) || 'resume failed');
+      setStatus('实时仿真运行中（命中断点将自动暂停）', true);
+    } else {
+      const r = await pauseRequest('control', { cmd: 'pause' });
+      if (!r || !r.ok) throw new Error((r && r.error) || 'pause failed');
+      State.debugTime = Number(r.time != null ? r.time : State.debugTime);
+      renderLiveState();
+      setStatus('实时仿真已暂停 t=' + State.debugTime, true);
+    }
+  } catch (e) { setStatus('实时控制失败：' + e.message, false); }
+}
+async function liveClearBreakpoints() {
+  if (!isLiveDebug()) return;
+  try {
+    await pauseRequest('breakpoints', { op: 'clear' });
+    await refreshLiveInspection();
+    setStatus('已清除所有实时断点', true);
+  } catch (e) { setStatus('清除断点失败：' + e.message, false); }
+}
+
 async function debugStep(action, target) {
   if (!State.debug) { await startDebug(); return; }
+  if (isLiveDebug()) {
+    if (action === 'next_event') { await liveControl('step', { cycles: 1 }); return; }
+    if (action === 'restart') { await liveControl('rewind', { ticks: 0 }); return; }
+    if (action === 'run_to' && target != null) {
+      await liveControl('run_to', { ticks: target }); return;
+    }
+    // continue / finish: run freely until the next breakpoint or $finish.
+    const r = await pauseRequest('control', { cmd: 'resume', wait: false });
+    if (!r || !r.ok) { setStatus('继续运行失败', false); return; }
+    setStatus('运行中…（命中断点后自动暂停并同步波形）');
+    const deadline = Date.now() + 15000;
+    while (Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 150));
+      try {
+        const st = await pauseRequest('control', { cmd: 'status' });
+        if (st && st.state === 'paused') {
+          State.debugTime = Number(st.time != null ? st.time : State.debugTime);
+          renderLiveState();
+          setStatus('已在 t=' + State.debugTime + ' 暂停', true);
+          return;
+        }
+        if (st && st.ended) break;
+      } catch (_) { break; }
+    }
+    setStatus('实时仿真结束或未在 15s 内命中断点', false);
+    return;
+  }
   try {
     const q = '?action=' + encodeURIComponent(action) +
       '&time=' + encodeURIComponent(State.debugTime) +
@@ -3862,6 +4131,24 @@ async function debugStep(action, target) {
 async function addDebugBreakpoint(bp) {
   if (!State.debug) { setStatus('请先启动 GUI 调试', false); return; }
   bp = bp || { kind: 'time', time: State.debugTime };
+  if (isLiveDebug()) {
+    try {
+      if (bp.kind === 'time' || bp.kind == null) {
+        await pauseRequest('breakpoints', { op: 'set_time', ticks: bp.time });
+      } else if (bp.kind === 'signal') {
+        await pauseRequest('breakpoints', {
+          op: 'set_signal', signal: bp.signal,
+          value: bp.value, bp_op: bp.value != null ? 'eq' : 'changed'
+        });
+      } else {
+        setStatus('实时模式仅支持时间/信号断点（severity/phase 请用 UVM 离线调试）', false);
+        return;
+      }
+      await refreshLiveInspection();
+      setStatus('已设置实时断点', true);
+    } catch (e) { setStatus('断点设置失败：' + e.message, false); }
+    return;
+  }
   if (!State.debugBreakpoints.some(b => JSON.stringify(b) === JSON.stringify(bp))) {
     State.debugBreakpoints.push(bp);
   }
@@ -3877,6 +4164,7 @@ window.addEventListener('message', function (e) {
   const d = e.data;
   if (!d || typeof d !== 'object') return;
   if (d.type === 'svstudio:goto-source') gotoSource(d.signal, d.time);
+  else if (d.type === 'svstudio:cursor-moved') State.waveCursor = d.time;
   else if (d.type === 'svstudio:debug-cursor') debugStep('run_to', d.time);
 });
 
