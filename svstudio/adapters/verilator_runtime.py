@@ -180,17 +180,43 @@ class VerilatorRuntimeMixin:
         would say yes about a tool the user never asked for, and the run would
         not exercise their patches. A pinned-but-missing binary must report
         unavailable, loudly and correctly.
+
+        A path that IS SVStudio's own bundled binary (``svstudio/tools/<plat>``,
+        as resolved by the provisioner) counts as the default: the bundled
+        runtime bootstrap (VERILATOR_ROOT, PATH) still applies to it.
         """
         if os.name != "nt":
             return False
         base = os.path.basename(self.path)
-        return base == self.path and os.path.splitext(base)[0] == "verilator"
+        if base == self.path and os.path.splitext(base)[0] == "verilator":
+            return True
+        return self._is_own_tools_path(self.path)
+
+    def _is_own_tools_path(self, path: str) -> bool:
+        """True when ``path`` lies inside SVStudio's own tools directories."""
+        if not path:
+            return False
+        try:
+            ap = os.path.normcase(os.path.abspath(path))
+        except (OSError, ValueError):
+            return False
+        for d in self._own_tools_candidate_dirs():
+            try:
+                ad = os.path.normcase(os.path.abspath(d))
+            except (OSError, ValueError):
+                continue
+            if ap == ad or ap.startswith(ad + os.sep):
+                return True
+        return False
 
     @staticmethod
     def _own_tools_candidate_dirs() -> List[str]:
         """Dirs that may ship a ``verilator_bin.exe``, highest priority first.
 
-        * Frozen (PyInstaller) exe: ``sys._MEIPASS/svstudio/tools/<plat>/``.
+        * Frozen (PyInstaller) exe inside the SVStudio checkout (``dist/``):
+          the checkout's own ``svstudio/tools/<plat>/`` — the IDE must use the
+          tools in *this* directory, not a stale copy unpacked to Temp.
+        * Frozen standalone exe: ``sys._MEIPASS/svstudio/tools/<plat>/``.
         * Source / editable checkout: ``<svstudio pkg>/tools/<plat>/`` — the
           very same ``svstudio/tools/win`` tree committed next to the package,
           so a freshly cloned repo elaborates UVM with *its own* Verilator and
@@ -200,13 +226,30 @@ class VerilatorRuntimeMixin:
         plat = "win" if os.name == "nt" else (
             "mac" if sys.platform == "darwin" else "linux")
         dirs: List[str] = []
-        if getattr(sys, "frozen", False) and getattr(sys, "_MEIPASS", None):
-            dirs.append(os.path.join(sys._MEIPASS, "svstudio", "tools", plat))
+
+        def _add(p: str) -> None:
+            ap = os.path.abspath(p)
+            if ap not in dirs:
+                dirs.append(ap)
+
+        env_root = os.environ.get("SVSTUDIO_TOOLS_DIR")
+        if env_root:
+            base = os.path.basename(os.path.normpath(env_root)).lower()
+            _add(env_root if base == plat else os.path.join(env_root, plat))
+        if getattr(sys, "frozen", False):
+            exe_dir = os.path.dirname(os.path.abspath(sys.executable))
+            # Layout 1: exe in a ``dist/`` subdir of the SVStudio checkout.
+            # Layout 2: exe placed next to an ``svstudio/`` directory.
+            for base in (exe_dir, os.path.dirname(exe_dir)):
+                _add(os.path.join(base, "svstudio", "tools", plat))
+            meipass = getattr(sys, "_MEIPASS", None)
+            if meipass:
+                _add(os.path.join(meipass, "svstudio", "tools", plat))
         # Source / editable install: this module lives at
         # svstudio/adapters/verilator_runtime.py, so the package dir is two
         # levels up; the bundled tools tree is svstudio/tools/<plat>.
         pkg_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        dirs.append(os.path.join(pkg_dir, "tools", plat))
+        _add(os.path.join(pkg_dir, "tools", plat))
         return dirs
 
     def _bundled_tools_dir(self) -> Optional[str]:

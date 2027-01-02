@@ -34,20 +34,22 @@ import shutil
 import sys
 from typing import Dict, List, Optional
 
-# sys.platform -> directory name inside the tools root
-_PLATFORM_DIR = {"win32": "windows", "linux": "linux", "darwin": "darwin"}
+# sys.platform -> directory name inside the tools root. Matches
+# verilator_runtime._own_tools_candidate_dirs(): SVStudio ships its tools in
+# svstudio/tools/win (not "windows").
+_PLATFORM_DIR = {"win32": "win", "linux": "linux", "darwin": "darwin"}
 
 # Per-tool download manifest. URLs are filled in at packaging / CI time; on the
 # user's machine `svstudio install-tools` pulls the real prebuilt binaries from
 # here. Keys: tool name -> {platform: url}. Empty url => skip (user supplies).
 TOOL_MANIFEST: Dict[str, Dict[str, str]] = {
     "verilator": {
-        "windows": "https://mirror.msys2.org/mingw/x86_64/mingw-w64-x86_64-verilator-<ver>-any.pkg.tar.zst",
+        "win": "https://mirror.msys2.org/mingw/x86_64/mingw-w64-x86_64-verilator-<ver>-any.pkg.tar.zst",
         "linux": "https://launchpad.net/ubuntu/+archive/primary/+files/verilator_<ver>_amd64.deb",
         "darwin": "https://formulae.brew.sh/api/formula/verilator.json",
     },
     "gtkwave": {
-        "windows": "https://mirror.msys2.org/mingw/x86_64/mingw-w64-x86_64-gtkwave-<ver>-any.pkg.tar.zst",
+        "win": "https://mirror.msys2.org/mingw/x86_64/mingw-w64-x86_64-gtkwave-<ver>-any.pkg.tar.zst",
         "linux": "https://launchpad.net/ubuntu/+archive/primary/+files/gtkwave_<ver>_amd64.deb",
         "darwin": "https://formulae.brew.sh/api/formula/gtkwave.json",
     },
@@ -76,30 +78,90 @@ class ToolProvisioner:
     def platform_dir(self) -> str:
         return _PLATFORM_DIR.get(sys.platform, "linux")
 
+    def _tool_roots(self) -> List[str]:
+        """Candidate roots that may hold SVStudio's own ``<plat>/<tool>`` files.
+
+        A frozen exe may sit inside the SVStudio checkout (``dist/``) or be
+        copied somewhere standalone; prefer the checkout's own tools tree so
+        the IDE uses the tools in *this* directory, then the bundle unpacked
+        by PyInstaller, then the package-relative tools dir.
+        """
+        plat = self.platform_dir()
+        roots: List[str] = []
+        if getattr(sys, "frozen", False):
+            exe_dir = os.path.dirname(os.path.abspath(sys.executable))
+            for base in (exe_dir, os.path.dirname(exe_dir)):
+                roots.append(os.path.join(base, "svstudio", "tools"))
+            meipass = getattr(sys, "_MEIPASS", None)
+            if meipass:
+                roots.append(os.path.join(meipass, "svstudio", "tools"))
+        roots.append(self.tools_dir)
+        out: List[str] = []
+        for r in roots:
+            rp = os.path.abspath(r)
+            if rp not in out:
+                out.append(rp)
+        return out
+
+    def _bundled_candidates(self, name: str) -> List[str]:
+        """Paths SVStudio may have shipped for ``name`` in its own tools dir."""
+        names = [name]
+        if sys.platform == "win32" and not name.lower().endswith(".exe"):
+            names.append(name + ".exe")
+        if name == "verilator":
+            # SVStudio ships the fork binary as verilator_bin.exe.
+            names.append("verilator_bin.exe")
+        cands: List[str] = []
+        for root in self._tool_roots():
+            pdir = os.path.join(root, self.platform_dir())
+            for n in names:
+                c = os.path.join(pdir, n)
+                if c not in cands:
+                    cands.append(c)
+        return cands
+
     def _bundled_path(self, name: str) -> str:
         cand = os.path.join(self.tools_dir, self.platform_dir(), name)
         if sys.platform == "win32" and not cand.lower().endswith(".exe"):
             cand += ".exe"
         return cand
 
+    def _bundled_existing(self, name: str) -> Optional[str]:
+        for cand in self._bundled_candidates(name):
+            if os.path.isfile(cand):
+                return os.path.abspath(cand)
+        return None
+
     def resolve(self, name: str, configured_path: Optional[str] = None) -> Optional[str]:
         """Return an absolute/usable path to ``name``, or ``None`` if absent.
 
-        Order: explicit configured path -> PATH -> bundled binary.
+        Resolution order (standalone-first):
+          1. explicit configured path that actually names a file (user override)
+          2. SVStudio's own bundled binary in svstudio/tools/<plat>/ — the
+             shipped default ``path = "verilator"`` must never silently run a
+             different Verilator that happens to sit on the host PATH
+          3. the configured name / bare tool name via ``PATH``
         """
-        if configured_path:
-            if os.path.exists(configured_path):
-                return os.path.abspath(configured_path)
+        explicit = bool(configured_path) and (
+            os.path.sep in configured_path or "/" in configured_path
+        )
+        if explicit:
+            # A pinned path is taken literally: use it when present, otherwise
+            # report missing (never silently swap in a different binary).
+            return os.path.abspath(configured_path) if os.path.exists(configured_path) else None
+        if configured_path and configured_path != name:
+            # A bare alternate command name is the user's explicit choice.
             on_path = shutil.which(configured_path)
             if on_path:
                 return on_path
-        on_path = shutil.which(name)
-        if on_path:
-            return on_path
-        bundled = self._bundled_path(name)
-        if os.path.isfile(bundled):
+        bundled = self._bundled_existing(name)
+        if bundled:
             return bundled
-        return None
+        if configured_path:
+            on_path = shutil.which(configured_path)
+            if on_path:
+                return on_path
+        return shutil.which(name)
 
     def is_resolved(self, name: str, configured_path: Optional[str] = None) -> bool:
         return self.resolve(name, configured_path) is not None

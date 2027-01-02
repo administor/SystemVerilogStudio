@@ -39,13 +39,16 @@
   // The base object element. Contains data methods (<copy>, <compare> etc) and
   // factory creation methods (<create>). Also includes control classes.
   `include "base/uvm_object.svh"
-  `include "base/uvm_phase_state_change.svh"
 
   `include "base/uvm_pool.svh"
   `include "base/uvm_queue.svh"
 
   `include "base/uvm_factory.svh"
   `include "base/uvm_registry.svh"
+  // Must follow uvm_registry.svh: `uvm_object_utils` references
+  // uvm_object_registry, and IEEE 1800-2023 6.18 (enforced by Verilator
+  // 5.054 checkDeclOrder) rejects a reference to a class declared later.
+  `include "base/uvm_phase_state_change.svh"
 
 
   // Resources/configuration facility

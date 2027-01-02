@@ -67,11 +67,35 @@ def test_missing_lists_unresolved(tmp_path):
         assert set(p.missing(["verilator", "gtkwave"])) == {"verilator", "gtkwave"}
 
 
+def test_resolve_bundled_verilator_bin_wins_over_host_path(tmp_path):
+    """Standalone rule: SVStudio's own tools/win/verilator_bin.exe must win over
+    a different verilator that happens to sit on the host PATH."""
+    p = _provisioner(tmp_path)
+    pdir = tmp_path / "tools" / p.platform_dir()
+    pdir.mkdir(parents=True, exist_ok=True)
+    bundled = pdir / ("verilator_bin.exe" if os.name == "nt" else "verilator_bin")
+    bundled.write_text("", encoding="utf-8")
+    with mock.patch(
+        "svstudio.adapters.provision.shutil.which",
+        side_effect=lambda x: "/usr/bin/verilator" if x == "verilator" else None,
+    ):
+        got = p.resolve("verilator", "verilator")
+    assert got == os.path.abspath(str(bundled))
+
+
+def test_resolve_pinned_missing_path_is_not_replaced(tmp_path):
+    p = _provisioner(tmp_path)
+    with mock.patch(
+        "svstudio.adapters.provision.shutil.which", return_value="/usr/bin/verilator"
+    ):
+        assert p.resolve("verilator", str(tmp_path / "missing" / "verilator")) is None
+
+
 def test_platform_dir_naming():
     p = ToolProvisioner()
     with mock.patch("svstudio.adapters.provision.sys") as s:
         s.platform = "win32"
-        assert p.platform_dir() == "windows"
+        assert p.platform_dir() == "win"
         s.platform = "linux"
         assert p.platform_dir() == "linux"
         s.platform = "darwin"

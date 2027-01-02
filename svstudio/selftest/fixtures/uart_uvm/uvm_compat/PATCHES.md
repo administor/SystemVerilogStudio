@@ -1,10 +1,10 @@
-# `uvm_compat` — Accellera UVM 1.2 patched for Verilator 5.030
+# `uvm_compat` — Accellera UVM 1.2 patched for Verilator 5.030–5.054
 
 ## What this is
 
 A vendored copy of the **Accellera UVM 1.2** class library (155 files under
 `src/`), carrying the smallest possible set of source edits that let it
-elaborate on **Verilator 5.030**. It exists so the UART-UVM fixture is
+elaborate on **Verilator 5.030–5.054**. It exists so the UART-UVM fixture is
 *self-contained*: the project descriptor points at `uvm_compat`, not at a
 machine-specific simulator install.
 
@@ -64,7 +64,9 @@ found` when the class is only forward-declared at the call site).
 
 `base/uvm_phase_state_change.svh` (new) holds the class verbatim; it is removed
 from `uvm_phase.svh` and `` `include ``d from `base/uvm_base.svh` right after
-`uvm_object.svh`.
+`uvm_registry.svh` (not `uvm_object.svh`: Verilator 5.054 enforces IEEE
+1800-2023 6.18 declaration order, and `uvm_phase_state_change` uses the
+`uvm_object_utils` macro which references `uvm_object_registry`).
 
 *Why*: in its original position — inline, immediately before the ~3000-line
 `uvm_phase` class — Verilator hits an internal `Typedef not linked` failure on
@@ -77,7 +79,7 @@ changed.
 
 | File | Change | Verilator limitation |
 |------|--------|----------------------|
-| `base/uvm_base.svh:42` | `` `include "base/uvm_phase_state_change.svh" `` added | see B |
+| `base/uvm_base.svh:48` | `` `include "base/uvm_phase_state_change.svh" `` added after `uvm_registry.svh` | see B |
 | `base/uvm_callback.svh:200` | local variable `T this_type` renamed to `T m_this` | a local may not shadow the class's `this_type` typedef |
 | `base/uvm_component.svh:3617` | `#setting.offset;` → `#(setting.offset);` | delay control on a member select needs parentheses |
 | `base/uvm_printer.svh:1147,1173,1193,1212` | bind `string sep = knobs.separator;` / `string rv = row.val;` before indexing | `Unsupported: String array operation on non-variable` — `str[i]` only works on a plain variable, not a member chain |

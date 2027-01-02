@@ -471,9 +471,21 @@ class VerilatorSimulatorAdapter(VerilatorRuntimeMixin, SimulatorAdapter):
         )
 
     def _make_binary(self) -> str:
-        """Resolve ``make``: prefer the Cygwin/MSYS toolchain for Cygwin builds."""
+        """Resolve ``make``: prefer the Cygwin/MSYS toolchain for Cygwin builds.
+
+        Prefer the scratch shim root over the host install: its ``make`` loads
+        the same ``cygwin1.dll`` as every other child in ``_verilator_env``'s
+        PATH. Running the host-root ``make.exe`` instead puts the build in a
+        different Cygwin root, where spawning ``sh`` fails and make reports a
+        bare ``Error 127`` for every recipe.
+        """
         if self._needs_cygwin_paths():
-            for b in self._cygwin_bin_candidates():
+            dirs: List[str] = []
+            shim = self.ensure_cygwin_dll_shim()
+            if shim:
+                dirs.append(shim)
+            dirs += list(self._cygwin_bin_candidates())
+            for b in dirs:
                 for name in ("make.exe", "make"):
                     cand = os.path.join(b, name)
                     if os.path.isfile(cand):

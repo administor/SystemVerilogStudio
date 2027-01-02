@@ -417,6 +417,30 @@ def test_bundled_verilator_env_reorders_preinstalled_cygwin_bin(monkeypatch):
     assert entries.index(real_bin) < entries.index(fallback)
 
 
+@pytest.mark.skipif(os.name != "nt", reason="bundled Verilator is Windows-only")
+def test_make_prefers_cygwin_shim_root(tmp_path):
+    """`make` must run from the same Cygwin root (the shim) as every other
+    build child. The host-root make.exe loads its own cygwin1.dll, cannot spawn
+    /bin/sh from that root, and every recipe then fails with a bare
+    ``Error 127`` (verilated.o etc.) after Verilator has already succeeded."""
+    a = VerilatorSimulatorAdapter(path="verilator")
+    shim = tmp_path / "cygroot" / "bin"
+    shim.mkdir(parents=True)
+    (shim / "make.exe").write_bytes(b"make")
+    host = tmp_path / "cygwin64" / "bin"
+    host.mkdir(parents=True)
+    (host / "make.exe").write_bytes(b"make")
+    with mock.patch.object(VerilatorSimulatorAdapter, "_needs_cygwin_paths",
+                           return_value=True), \
+         mock.patch.object(VerilatorSimulatorAdapter,
+                           "_cygwin_bin_candidates",
+                           staticmethod(lambda: [str(host)])), \
+         mock.patch.object(VerilatorRuntimeMixin,
+                           "ensure_cygwin_dll_shim",
+                           staticmethod(lambda: str(shim))):
+        assert a._make_binary() == str(shim / "make.exe")
+
+
 # --- incremental build cache ------------------------------------------------
 def test_incremental_build_cache_round_trip(tmp_path):
     """An unchanged build stamp turns compile into an instant cache hit; a

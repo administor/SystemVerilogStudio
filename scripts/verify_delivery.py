@@ -50,6 +50,27 @@ REQUIRED_CHECKS = ("standalone", "tests", "selftest", "waveform", "log")
 EXE_NAME = "SystemVerilogStudio.exe"
 
 
+def _normalize_integrity(path: str) -> bool:
+    """Windows: give a build artefact the default Medium integrity label.
+
+    Files written by a low-integrity (sandboxed) build process inherit the Low
+    label, and Windows launches any executable carrying a Low label at Low
+    integrity too. Such an SVStudio cannot write build outputs into the user's
+    normal-integrity project directories -- Verilator then fails with
+    ``Can't write file: ...`` -- so the delivered exe must be relabelled.
+    No-op on non-Windows hosts.
+    """
+    if os.name != "nt" or not os.path.exists(path):
+        return False
+    try:
+        rc = subprocess.run(
+            ["icacls", path, "/setintegritylevel", "Medium"],
+            capture_output=True, timeout=120).returncode
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return rc == 0
+
+
 def _sha256(path: str) -> str:
     h = hashlib.sha256()
     with open(path, "rb") as fh:
@@ -139,6 +160,9 @@ def check_standalone(out_dir: str, work: str, build: bool = False) -> dict:
                              EXE_NAME)
         if rc == 0 and os.path.isfile(built):
             shutil.copy2(built, exe)
+            relabeled = _normalize_integrity(exe)
+            if relabeled:
+                log_lines.append("[build] integrity label -> Medium")
             log_lines.append("[build] copied -> dist/%s" % EXE_NAME)
         else:
             log_lines.append("[build] FAILED; keeping previous exe (if any)")
