@@ -5,6 +5,10 @@
 *.sh text eol=lf
 *.ps1 text eol=lf
 
+# Unified diffs carry context lines verbatim (e.g. space-before-tab in
+# Verilator's makefiles); they are data, not our own whitespace style.
+*.patch -whitespace
+
 # Binary / generated assets that must NOT be normalized
 *.png binary
 *.jpg binary

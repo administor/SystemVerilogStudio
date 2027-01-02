@@ -310,6 +310,12 @@ class StudioApp:
             out.append(AIChatExtension())
         except Exception:
             pass
+        try:
+            from .extensions.livepause import LivePauseExtension
+
+            out.append(LivePauseExtension())
+        except Exception:
+            pass
         return out
 
     def extension_commands(self) -> Dict[str, Any]:

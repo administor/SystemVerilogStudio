@@ -691,6 +691,111 @@ python scripts/coverage_report.py [--pytest-args "tests/unit"]
   html, out_dir, min_required, min_passed`。
 - 退出码：pytest 失败返回其退出码；`--min` 未达标返回 `1`；全部通过且达标返回 `0`。
 
+## 14. Verilator HDL 级暂停 API 契约（2026-12 新增 · fork patch 0006）
+
+> 归属：Verilator fork `svstudio/thirdparty/verilator`（patch `0006-hdl-pause-api.patch`，`include/verilated_pause.{h,cpp}`、
+> `src/V3EmitCMain.cpp` / `V3EmitMk.cpp` / `V3EmitCMake.cpp` / `include/verilated.mk.in`）+
+> SVStudio 侧 `svstudio/pause_api.py`、`svstudio/adapters/sim_verilator.py`、`svstudio/extensions/livepause/`。
+> 跨进程语义冻结：TCP 行协议 + 环境变量，版本号 `protocol=1`。
+
+### 14.1 HDL 语义（暂停点）
+
+- 生成主循环在每个 `topp->eval()` 之后、时间推进之前调用 `VerilatedPause::checkpoint(contextp.get())`：
+  即每个**已稳定（settled）的 HDL time-slot 边界**。暂停期间信号值一致，可经 VPI 读取。
+- 启动后模型停在 time 0（`SVSTUDIO_PAUSE_START_PAUSED=1`）；`RESUME` 后不再驻留，直到下次请求。
+- 暂停仅对 `--binary`（含 `V3EmitCMain.cpp` 生成 `__main.cpp`）模型生效；`--cc` 库模式无暂停点。
+- 信号读（`GET`）需要模型以 `--vpi --public-flat-rw` 编译，否则返回 `ERR vpi_unavailable`；
+  控制类命令（PAUSE/RESUME/STEP/RUNTO/STEPTIME/STATUS/INFO/PING/QUIT/STOP）不需要 VPI。
+
+### 14.2 启用与控制通道（环境变量）
+
+| 变量 | 含义 |
+|---|---|
+| `SVSTUDIO_PAUSE_PORT` | 监听端口；`0` = 自动选空闲端口；**未设或为空 → 暂停服务不启用**（零开销，checkpoint 直接返回） |
+| `SVSTUDIO_PAUSE_PORTFILE` | 服务启用后把实际端口写入该文件（仅一行十进制端口号 + `\n`），供父进程发现 |
+| `SVSTUDIO_PAUSE_START_PAUSED` | `1` = 进入首个 checkpoint 即暂停（time 0） |
+
+- 绑定 `127.0.0.1`；连接后先发一行 greeting：`SVSTUDIO_PAUSE 1`。
+- 同一时刻只服务一个控制连接：新连接到来会替换旧连接；旧连接断开（对端关闭、`QUIT`/`CLOSE`/`EXIT`）时若处于暂停态则**隐式恢复运行**，避免仿真永久停在暂停态。
+- 请求/应答均为单行 ASCII（`\n` 结尾），一次一行；未知命令返回 `ERR <reason>`。`STEP`/`RUNTO`/`STEPTIME` 等异步命令立即 `OK` 回执，实际停靠需再 `STATUS` 确认（或经客户端 `wait_paused`）。
+
+| 命令 | 应答（成功 `OK ...`） | 说明 |
+|---|---|---|
+| `PING` | `OK pong` | 存活探测 |
+| `INFO` | `OK state=... time=... step=... stop=... timeunit=<n> timeprecision=<n> vpi=<0|1> port=<n> pid=<n> protocol=1` | 能力与单位（`timeunit/timeprecision` 编码见 `VerilatedContext`） |
+| `STATUS` | `OK state=<paused|running> time=<n> step=<n> stop=<n|-1>` | `n` 为仿真 tick；`step` = 剩余单步数（非同 0 时 `running`）；`stop=-1` 表示未设停靠点 |
+| `PAUSE` | `OK state=paused ...` | 请求冻结：运行中时于下一个 checkpoint 生效，暂停中立即成立 |
+| `RESUME` | `OK state=running ...` | 放开运行直到下次请求/结束 |
+| `STEP n` | `OK state=running ... step=n` | 再走 `n` 个 checkpoint（默认 1；`n<1` → `ERR bad_arg`）后暂停 |
+| `RUNTO t` | `OK ... stop=t` | 运行到仿真 tick `t` 再暂停；`t<=now` 原地不动 |
+| `STEPTIME t` | `OK ... stop=<now+t>` | 相对推进 `t` 个 tick 后暂停 |
+| `GET <sig>` | `OK name=<resolved> width=<n> format=bin value=<0/1/x/z...>` 或 `format=str value=<url-encoded>` | VPI 读信号；`<sig>` 可用完整层次名（`pause_tb.dut.counter`），或省略顶层作用域（`counter`、`dut.counter`），或惯用前缀 `TOP.<sig>`（`TOP.` 与省略顶层等价，按实际顶层作用域名解析；`name=` 回填解析后的真实名）。未找到 `ERR signal_not_found <sig>`；不可读 `ERR unsupported_signal`；无 VPI `ERR vpi_unavailable (model not verilated with --vpi)` |
+| `QUIT` / `CLOSE` / `EXIT` | `OK bye` | 断开控制连接；若暂停中则隐式恢复 |
+| `STOP` / `SHUTDOWN` | `OK stopped=1` | 关闭服务并终止暂停；模型继续跑完（不杀进程） |
+
+- `GET` 的 `bin` 值为 MSB-first 位串（含 `x`/`z`）；`str` 值经 `_percent_encode`（非安全字符 %XX，见 `pause_api._percent_decode`）。
+
+### 14.3 Python 客户端（`svstudio/pause_api.py`，仅标准库）
+
+```python
+pause_env(base=None, extra=None) -> Dict[str, str]      # 合并 Verilator 运行环境（Windows 带 Cygwin bin 到 PATH）
+class PauseClient(port, host="127.0.0.1", timeout=10.0):
+    command(line) -> {"ok": bool, ...}                  # 原始行 → 解析后字典
+    ping() -> bool; info() -> dict; status() -> dict
+    pause(); resume(); step(cycles=1); run_to(ticks); step_time(ticks)
+    ticks(value, unit="ns") -> int                      # 依模型 timeunit/timeprecision 换算
+    signal(name) -> {"name","width","format","bits","value"|"text","value"}
+    signal_value(name) -> Any
+    wait_paused(timeout=30.0, poll=0.02) -> dict        # 轮询到 paused 或进程结束
+    advance(timeout=30.0, cycles=|ticks=|step_ticks=) -> dict
+class LiveSimulation(command, cwd=None, env=None, start_paused=True,
+                     timeout=30.0, extra_env=None, stdout=None):
+    start(); connect(timeout) -> PauseClient; poll() -> Optional[int]
+    terminate(wait=5.0); cleanup(log_tail=False); log_tail(limit) -> str
+    wait(timeout=None) -> int
+launch(command, cwd=None, env=None, start_paused=True, timeout=30.0, ...) -> LiveSimulation
+```
+
+- `LiveSimulation` 在 `cwd` 下建 `.svstudio_pause_XXXX/`（`port` + `sim.log`），以 `SVSTUDIO_PAUSE_PORT=0` +
+  `PORTFILE` 启动子进程，轮询 portfile 后连接。
+- 异常族：`PauseApiError`、`PauseSessionClosed`（对端关闭或 ERR）。
+
+### 14.4 适配器扩展点（`SimulatorAdapter` 子集）
+
+- `compile(..., opts={"pause_api": True})`（含 `--binary` 与两阶段 `--cc` 路径）：Verilator 命令追加
+  `--vpi --public-flat-rw`（与用户 extra args 去重；不加则模型仍可暂停/恢复，但 `GET` 报 `vpi_unavailable`）。
+- `VerilatorSimulatorAdapter.launch_live(artifact, opts=None) -> LiveSimulation`：复用 `simulate` 的命令构造
+  （`_sim_command`：解析运行目标、`+UVM_TESTNAME`、`run_args`）与环境（`pause_env(_verilator_env(...))`），
+  返回已 `start()` 的暂停会话（尚未 `connect()`，调用方负责 `connect/terminate/cleanup`，或用 `with`）；
+  选项 `start_paused`（默认 True）、`pause_timeout`（默认 30.0）。产物不存在 → `FileNotFoundError`。
+- 不支持暂停服务的旧构建/其他仿真器：环境变量被忽略、模型不会停（`connect` 超时），由调用方降级。
+
+### 14.5 扩展路由（`extensions/livepause`，id=`svstudio.livepause`）
+
+均由 webapp `_dispatch` 经扩展路由表分发；请求/响应均为 JSON，失败返回 `{"ok": false, "error": ...}`。
+
+| 方法 | 路径 | 请求 | 响应要点 |
+|---|---|---|---|
+| POST | `/api/pause/start` | `{"artifact": "<exe>", "args": [...], "cwd": "...", "env": {...}, "start_paused": true, "timeout": 30}` 或 `{"command": [...]}` | `{ok, session{active,pid,port,alive,command,cwd}, info, status}` |
+| POST | `/api/pause/control` | `{"cmd": "status|pause|resume|step|run_to|step_time", "cycles": n, "ticks": n, "time": x, "unit": "ns", "wait": true, "timeout": 30}` | `{ok, state, time, step, stop, ...}` |
+| POST | `/api/pause/signal` | `{"signal": "TOP.dut.counter"}` | `{ok, name, width, format, bits, value}` |
+| POST | `/api/pause/status` | `{}` | `{ok, session, status?}`；进程已退出时 `ended: true, rc, log` |
+| POST | `/api/pause/stop` | `{}` | `{ok, stopped, rc, log}` |
+| 命令 | `svstudio.livepause.status` | — | 同 `/api/pause/status` |
+
+- 单会话（扩展实例持有一个 `LiveSimulation`）；`start` 会先停止已存在会话；`deactivate` 负责终止清理。
+- 未 `start` 时调用 control/signal 返回 `ok:false, error:"no live pause session..."`。
+
+### 14.6 验收证据（真机）
+
+- `python svstudio/selftest/run_pause_api.py`：真实 fork `verilator_bin` 编译 `pause_tb.sv`（`pause_api=True, trace=True, timing=True`），
+  断言 `INFO.vpi==1`、time 0 `counter==0`、单步/按 tick 推进值、`GET clk/counter/rst_n`、resume 后正常退出、
+  `PAUSE_TEST_DONE counter=20`、产物 VCD 存在；结果写 `pause_api_result.json`。
+- 单测：`tests/unit/test_pause_api.py`（假服务/假模型 + 真机端到端 `-k real_fork`）。
+- fork 自身管理：`python scripts/verilator_fork.py status | sync --ref <tag> | export-patches`（详见 `svstudio/thirdparty/verilator/README.svstudio.md`）。
+
+---
+
 ## 附录 A. 依赖方向与并行工作包（§3.4）
 
 ```

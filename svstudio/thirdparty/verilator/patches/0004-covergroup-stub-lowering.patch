@@ -27,12 +27,19 @@ on Verilator. Do not use a binary carrying this patch for coverage sign-off.
 
 Applies to: upstream verilator/verilator tag v5.030 (pristine).
 Apply with: git apply patches/0004-covergroup-stub-lowering.patch
+
+Applies to: upstream verilator/verilator tag v5.030 (pristine).
+Apply with: git apply patches/0004-covergroup-stub-lowering.patch
+
+Applies to: upstream verilator/verilator tag v5.030 (pristine).
+Apply with: git apply patches/0004-covergroup-stub-lowering.patch
 ---
- src/V3LinkParse.cpp |   32 ++++++++-
- src/verilog.y       |  189 ++++++++++++++++++++++++++++++++-------------------
+ src/V3LinkParse.cpp |  32 ++++++++-
+ src/verilog.y       | 189 +++++++++++++++++++++++++++++++++-------------------
  2 files changed, 151 insertions(+), 70 deletions(-)
+
 diff --git a/src/V3LinkParse.cpp b/src/V3LinkParse.cpp
-index faa31fe0c..120b03443 100644
+index faa31fe0..120b0344 100644
 --- a/src/V3LinkParse.cpp
 +++ b/src/V3LinkParse.cpp
 @@ -63,6 +63,10 @@ class LinkParseVisitor final : public VNVisitor {
@@ -96,9 +103,7 @@ index faa31fe0c..120b03443 100644
          V3Stats::addStatSum(V3Stats::STAT_SOURCE_MODULES, m_statModules);
      }
 diff --git a/src/verilog.y b/src/verilog.y
-old mode 100644
-new mode 100755
-index 9fbf16bde..ddaa710aa
+index 88172ca1..ddaa710a 100755
 --- a/src/verilog.y
 +++ b/src/verilog.y
 @@ -198,6 +198,68 @@ public:

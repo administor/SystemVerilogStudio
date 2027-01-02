@@ -74,11 +74,13 @@ UNAME_S := $(shell uname -s)
 # C Preprocessor flags
 
 # Add -MMD -MP if you're using a recent version of GCC.
+VM_PAUSE_VPI ?= 0
 VK_CPPFLAGS_ALWAYS += \
 		-MMD \
 		-I$(VERILATOR_ROOT)/include \
 		-I$(VERILATOR_ROOT)/include/vltstd \
 		-DVM_COVERAGE=$(VM_COVERAGE) \
+		-DVM_PAUSE_VPI=$(VM_PAUSE_VPI) \
 		-DVM_SC=$(VM_SC) \
 		-DVM_TIMING=$(VM_TIMING) \
 		-DVM_TRACE=$(VM_TRACE) \

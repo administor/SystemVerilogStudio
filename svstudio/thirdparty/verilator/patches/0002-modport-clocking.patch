@@ -18,13 +18,20 @@ on it, so no additional link stage is required.
 
 Applies to: upstream verilator/verilator tag v5.030 (pristine).
 Apply with: git apply patches/0002-modport-clocking.patch
+
+Applies to: upstream verilator/verilator tag v5.030 (pristine).
+Apply with: git apply patches/0002-modport-clocking.patch
+
+Applies to: upstream verilator/verilator tag v5.030 (pristine).
+Apply with: git apply patches/0002-modport-clocking.patch
 ---
- src/V3AstNodeOther.h |   18 ++++++++++++++++++
- src/V3AstNodes.cpp   |    7 +++++++
- src/verilog.y        |    2 +-
+ src/V3AstNodeOther.h | 18 ++++++++++++++++++
+ src/V3AstNodes.cpp   |  7 +++++++
+ src/verilog.y        |  2 +-
  3 files changed, 26 insertions(+), 1 deletion(-)
+
 diff --git a/src/V3AstNodeOther.h b/src/V3AstNodeOther.h
-index 8387f70c9..56da5961f 100644
+index 8387f70..b027412 100644
 --- a/src/V3AstNodeOther.h
 +++ b/src/V3AstNodeOther.h
 @@ -1228,6 +1228,24 @@ public:
@@ -53,7 +60,7 @@ index 8387f70c9..56da5961f 100644
      // An import/export referenced under a modport
      // The storage for the function itself is inside the
 diff --git a/src/V3AstNodes.cpp b/src/V3AstNodes.cpp
-index 326a3d77d..e569760ae 100644
+index 326a3d7..e569760 100644
 --- a/src/V3AstNodes.cpp
 +++ b/src/V3AstNodes.cpp
 @@ -1935,6 +1935,13 @@ void AstModportVarRef::dumpJson(std::ostream& str) const {
@@ -73,7 +80,7 @@ index 326a3d77d..e569760ae 100644
 diff --git a/src/verilog.y b/src/verilog.y
 old mode 100644
 new mode 100755
-index 9fbf16bde..ddaa710aa
+index 9fbf16b..91003be
 --- a/src/verilog.y
 +++ b/src/verilog.y
 @@ -1830,7 +1830,7 @@ modportPortsDecl<nodep>:

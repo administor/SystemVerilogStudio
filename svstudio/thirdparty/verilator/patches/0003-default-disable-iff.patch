@@ -23,14 +23,21 @@ an error, as the standard requires.
 
 Applies to: upstream verilator/verilator tag v5.030 (pristine).
 Apply with: git apply patches/0003-default-disable-iff.patch
+
+Applies to: upstream verilator/verilator tag v5.030 (pristine).
+Apply with: git apply patches/0003-default-disable-iff.patch
+
+Applies to: upstream verilator/verilator tag v5.030 (pristine).
+Apply with: git apply patches/0003-default-disable-iff.patch
 ---
- src/V3AssertPre.cpp  |   32 ++++++++++++++++++++++++++++++++
- src/V3AstNodeOther.h |   14 ++++++++++++++
- src/V3Width.cpp      |    7 +++++++
- src/verilog.y        |    2 +-
+ src/V3AssertPre.cpp  | 32 ++++++++++++++++++++++++++++++++
+ src/V3AstNodeOther.h | 14 ++++++++++++++
+ src/V3Width.cpp      |  7 +++++++
+ src/verilog.y        |  2 +-
  4 files changed, 54 insertions(+), 1 deletion(-)
+
 diff --git a/src/V3AssertPre.cpp b/src/V3AssertPre.cpp
-index d22004656..322774882 100644
+index d2200465..32277488 100644
 --- a/src/V3AssertPre.cpp
 +++ b/src/V3AssertPre.cpp
 @@ -46,6 +46,10 @@ private:
@@ -98,7 +105,7 @@ index d22004656..322774882 100644
      void visit(AstProperty* nodep) override {
          // The body will be visited when will be substituted in place of property reference
 diff --git a/src/V3AstNodeOther.h b/src/V3AstNodeOther.h
-index 8387f70c9..56da5961f 100644
+index b0274122..56da5961 100644
 --- a/src/V3AstNodeOther.h
 +++ b/src/V3AstNodeOther.h
 @@ -1075,6 +1075,20 @@ public:
@@ -123,7 +130,7 @@ index 8387f70c9..56da5961f 100644
      // We could put an AstNodeFTaskRef instead of the verilog function name,
      // however we're not *calling* it, so that seems somehow wrong.
 diff --git a/src/V3Width.cpp b/src/V3Width.cpp
-index 1f7c25235..7cd99d708 100644
+index 1f7c2523..7cd99d70 100644
 --- a/src/V3Width.cpp
 +++ b/src/V3Width.cpp
 @@ -5507,6 +5507,13 @@ class WidthVisitor final : public VNVisitor {
@@ -141,9 +148,7 @@ index 1f7c25235..7cd99d708 100644
          assertAtStatement(nodep);
          iterateCheckBool(nodep, "Property", nodep->propp(), BOTH);  // it's like an if() condition.
 diff --git a/src/verilog.y b/src/verilog.y
-old mode 100644
-new mode 100755
-index 9fbf16bde..ddaa710aa
+index 91003be1..88172ca1 100755
 --- a/src/verilog.y
 +++ b/src/verilog.y
 @@ -2780,7 +2780,7 @@ module_or_generate_item_declaration<nodep>:     // ==IEEE: module_or_generate_it

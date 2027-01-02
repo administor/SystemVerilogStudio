@@ -218,6 +218,7 @@ class VerilatorSimulatorAdapter(VerilatorRuntimeMixin, SimulatorAdapter):
             cmd.append("--timing")
         if opts.get("coverage"):
             cmd.append("--coverage")
+        cmd += self._pause_flags(opts, extra_args)
         # ``--binary`` compiles the generated C++ itself and defaults to one
         # job; a UVM testbench expands to thousands of translation units, so
         # use the whole machine unless the project says otherwise.
@@ -345,6 +346,7 @@ class VerilatorSimulatorAdapter(VerilatorRuntimeMixin, SimulatorAdapter):
             cmd_cc.append("--timing")
         if opts.get("coverage"):
             cmd_cc.append("--coverage")
+        cmd_cc += self._pause_flags(opts, extra_args)
         cmd_cc += self._waivers(opts)
         cmd_cc += dpi_args
         cmd_cc += inc_args + define_args + extra_args + cyg_files
@@ -751,12 +753,35 @@ class VerilatorSimulatorAdapter(VerilatorRuntimeMixin, SimulatorAdapter):
             return False
         return bool(_TOOLCHAIN_ENV_FAILURE_RE.search(stderr))
 
-    def simulate(self, artifact: str, opts: Dict[str, str]) -> ToolResult:
+    def _pause_flags(self, opts: Dict[str, Any],
+                     extra_args: Optional[List[str]] = None) -> List[str]:
+        """Flags that make the compiled model's HDL pause API usable.
+
+        SVStudio's Verilator fork (patch 0006-hdl-pause-api) emits
+        ``VerilatedPause::checkpoint()`` into every generated main loop, so
+        pause/resume/step/run-to work on any ``--binary`` model.  Reading HDL
+        signal values while paused (``GET <signal>``) goes through Verilator's
+        VPI and needs two stock flags at verilation time:
+        ``--vpi`` (compile the VPI runtime) and ``--public-flat-rw`` (register
+        every signal in the VPI scope tables).  Both are stock Verilator
+        options -- no fork-specific command line switch is added.
+        """
+        if not opts.get("pause_api"):
+            return []
+        extra = set(str(a) for a in (extra_args or []))
+        out: List[str] = []
+        for flag in ("--vpi", "--public-flat-rw"):
+            if flag not in extra:
+                out.append(flag)
+        return out
+
+    def _sim_command(self, artifact: str, opts: Dict[str, Any]):
+        """Build ``(cmd, cwd, target)`` to run a compiled model, or None."""
         if not artifact:
-            return ToolResult.failure("no simulation artifact (compile first)")
+            return None
         target = self._resolve_run_target(artifact)
         if not os.path.exists(target):
-            return ToolResult.failure("no simulation artifact (compile first)")
+            return None
         cwd = opts.get("cwd") or os.path.dirname(artifact) or "."
         if target.endswith(".py"):
             cmd = [sys.executable, target]
@@ -779,6 +804,38 @@ class VerilatorSimulatorAdapter(VerilatorRuntimeMixin, SimulatorAdapter):
         # flags so explicit user options take effect last.
         for arg in (opts.get("run_args") or []):
             cmd.append(str(arg))
+        return cmd, cwd, target
+
+    def launch_live(self, artifact: str, opts: Optional[Dict[str, Any]] = None):
+        """Launch ``artifact`` with the HDL pause service enabled.
+
+        Returns a started :class:`svstudio.pause_api.LiveSimulation`; call
+        ``sim.connect()`` to obtain the :class:`PauseClient`.  The caller owns
+        the session and must ``terminate()`` it (or use ``with``).
+
+        The model must have been compiled with ``pause_api=True`` (adds
+        ``--vpi --public-flat-rw``) on SVStudio's Verilator fork.
+        """
+        from ..pause_api import LiveSimulation, pause_env
+
+        opts = dict(opts or {})
+        built = self._sim_command(artifact, opts)
+        if built is None:
+            raise FileNotFoundError("no simulation artifact (compile first)")
+        cmd, cwd, _target = built
+        env = pause_env(self._verilator_env(cmd, opts, simulate=True))
+        sim = LiveSimulation(
+            cmd, cwd=cwd, env=env,
+            start_paused=bool(opts.get("start_paused", True)),
+            timeout=float(opts.get("pause_timeout", 30.0)),
+        )
+        return sim.start()
+
+    def simulate(self, artifact: str, opts: Dict[str, str]) -> ToolResult:
+        built = self._sim_command(artifact, opts)
+        if built is None:
+            return ToolResult.failure("no simulation artifact (compile first)")
+        cmd, cwd, target = built
         started = time.time()
         try:
             proc = subprocess.run(

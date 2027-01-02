@@ -29,11 +29,18 @@ constant, because Verilator binds each argument's conversion at elaboration.
 
 Applies to: upstream verilator/verilator tag v5.030 (pristine).
 Apply with: git apply patches/0005-sformatf-concatenated-format.patch
+
+Applies to: upstream verilator/verilator tag v5.030 (pristine).
+Apply with: git apply patches/0005-sformatf-concatenated-format.patch
+
+Applies to: upstream verilator/verilator tag v5.030 (pristine).
+Apply with: git apply patches/0005-sformatf-concatenated-format.patch
 ---
- src/V3LinkResolve.cpp |   51 +++++++++++++++++++++++++++++++++++++++++++++++++
+ src/V3LinkResolve.cpp | 51 +++++++++++++++++++++++++++++++++++++++++++++++++++
  1 file changed, 51 insertions(+)
+
 diff --git a/src/V3LinkResolve.cpp b/src/V3LinkResolve.cpp
-index 426d7b1ca..a62d24909 100644
+index 426d7b1..a62d249 100644
 --- a/src/V3LinkResolve.cpp
 +++ b/src/V3LinkResolve.cpp
 @@ -351,6 +351,46 @@ class LinkResolveVisitor final : public VNVisitor {
