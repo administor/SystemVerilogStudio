@@ -100,13 +100,30 @@
     var bar = document.createElement("div");
     bar.className = "pane-tools";
     bar.setAttribute("data-pane-tools", rec.id);
-    // ONE "…" button instead of three icons: drag = tear the pane out into a
-    // real window (the top-right corner IS the drag handle), click = menu.
+    // Top-right window controls: minimize / maximize / close, plus the "…"
+    // handle that detaches the pane into a REAL independent window (click =
+    // menu, drag = tear out).
     bar.innerHTML =
+      '<button class="pane-btn pane-min" type="button" title="最小化" aria-label="最小化窗格">' +
+        '<span class="codicon codicon-chrome-minimize"></span></button>' +
+      '<button class="pane-btn pane-max" type="button" title="最大化" aria-label="最大化窗格">' +
+        '<span class="codicon codicon-chrome-maximize"></span></button>' +
+      '<button class="pane-btn pane-close" type="button" title="关闭" aria-label="关闭窗格">' +
+        '<span class="codicon codicon-chrome-close"></span></button>' +
       '<button class="pane-btn pane-more" type="button" title="窗格操作：拖动拖出为独立窗口" aria-label="窗格操作">' +
         '<span class="codicon codicon-ellipsis"></span></button>';
     el.appendChild(bar);
     rec.bar = bar;
+    bar.addEventListener("mousedown", function (e) { e.stopPropagation(); });
+    bar.querySelector(".pane-min").onclick = function (e) {
+      e.stopPropagation(); toggleMinimize(rec);
+    };
+    bar.querySelector(".pane-max").onclick = function (e) {
+      e.stopPropagation(); toggleMaximize(rec);
+    };
+    bar.querySelector(".pane-close").onclick = function (e) {
+      e.stopPropagation(); closePane(rec);
+    };
     wireMore(rec, bar.querySelector(".pane-more"));
     setToolsState(rec);
   }
@@ -114,6 +131,102 @@
   function setToolsState(rec) {
     if (!rec.bar) return;
     rec.el.classList.toggle("pane-detached", !!rec.mode);
+    var minBtn = rec.bar.querySelector(".pane-min");
+    var maxBtn = rec.bar.querySelector(".pane-max");
+    if (minBtn) {
+      minBtn.classList.toggle("active", !!rec.minimized);
+      minBtn.title = rec.minimized ? "还原" : "最小化";
+    }
+    if (maxBtn) {
+      maxBtn.classList.toggle("active", !!rec.maximized);
+      maxBtn.title = rec.maximized ? "还原" : "最大化";
+      var ic = maxBtn.querySelector(".codicon");
+      if (ic) ic.className = "codicon " +
+        (rec.maximized ? "codicon-chrome-restore" : "codicon-chrome-maximize");
+    }
+  }
+
+  /* ---------- pane window controls: minimize / maximize / close --------- */
+  function toggleMinimize(rec) {
+    if (!rec) return false;
+    if (rec.maximized) {
+      rec.maximized = false;
+      rec.el.classList.remove("pane-maximized");
+    }
+    rec.minimized = !rec.minimized;
+    rec.el.classList.toggle("pane-minimized", rec.minimized);
+    setToolsState(rec);
+    try { window.dispatchEvent(new Event("resize")); } catch (e) {}
+    return true;
+  }
+
+  function toggleMaximize(rec) {
+    if (!rec) return false;
+    if (rec.minimized) {
+      rec.minimized = false;
+      rec.el.classList.remove("pane-minimized");
+    }
+    rec.maximized = !rec.maximized;
+    rec.el.classList.toggle("pane-maximized", rec.maximized);
+    setToolsState(rec);
+    try { window.dispatchEvent(new Event("resize")); } catch (e) {}
+    return true;
+  }
+
+  function clearPaneWindowState(rec) {
+    rec.minimized = false;
+    rec.maximized = false;
+    rec.el.classList.remove("pane-minimized", "pane-maximized");
+    setToolsState(rec);
+  }
+
+  function closePane(rec) {
+    if (!rec) return false;
+    if (rec.mode) dock(rec.id);
+    clearPaneWindowState(rec);
+    if (rec.id === "panel") {
+      if (typeof window.togglePanel === "function") window.togglePanel(false);
+      else rec.el.classList.add("hidden");
+      return true;
+    }
+    if (rec.id === "sidebar") {
+      rec.el.style.display = "none";
+      var rz = document.getElementById("sbResizer");
+      if (rz) rz.style.display = "none";
+      try { window.dispatchEvent(new Event("resize")); } catch (e) {}
+      return true;
+    }
+    if (rec.el.classList.contains("feature-view")) {
+      // Closing a feature view returns to the editor (Source) view.
+      if (typeof window.switchView === "function") window.switchView("editor");
+      return true;
+    }
+    if (rec.id === "editor") {
+      // Closing the editor pane closes its open source tabs.
+      if (typeof window.closeAllTabs === "function") { window.closeAllTabs(); return true; }
+    }
+    rec.el.classList.add("pane-closed");
+    return true;
+  }
+
+  function restore(id) {
+    var rec = PANES[id];
+    if (!rec) return false;
+    rec.el.classList.remove("pane-closed");
+    rec.minimized = false;
+    rec.maximized = false;
+    rec.el.classList.remove("pane-minimized", "pane-maximized");
+    if (rec.id === "panel") {
+      if (typeof window.togglePanel === "function") window.togglePanel(true);
+      else rec.el.classList.remove("hidden");
+    } else if (rec.id === "sidebar") {
+      rec.el.style.display = "flex";
+      var rz = document.getElementById("sbResizer");
+      if (rz) rz.style.display = "block";
+    }
+    setToolsState(rec);
+    try { window.dispatchEvent(new Event("resize")); } catch (e) {}
+    return true;
   }
 
   /* ---------- "…" button: drag = detach, click = pane menu --------------- */
@@ -514,7 +627,7 @@
         kind: el.getAttribute("data-pane-kind") || "generic",
         origin: { parent: el.parentNode, next: el.nextSibling },
         child: null, mode: null, token: null, url: null, fullUrl: null,
-        windowKind: null, opened: false
+        windowKind: null, opened: false, minimized: false, maximized: false
       };
       order.push(id);
       injectTools(PANES[id]);
@@ -544,6 +657,19 @@
     };
     window.Dock = {
       pop: pop, dock: dock, dockAll: dockAll,
+      restore: restore, close: closePane,
+      minimize: function (id) {
+        var r = PANES[id]; if (!r) return false;
+        if (!r.minimized) toggleMinimize(r);
+        return true;
+      },
+      maximize: function (id) {
+        var r = PANES[id]; if (!r) return false;
+        if (!r.maximized) toggleMaximize(r);
+        return true;
+      },
+      isMinimized: function (id) { return !!(PANES[id] && PANES[id].minimized); },
+      isMaximized: function (id) { return !!(PANES[id] && PANES[id].maximized); },
       isPopped: function (id) { return !!(PANES[id] && PANES[id].mode); },
       mode: function (id) { return PANES[id] ? PANES[id].mode : null; },
       panes: function () { return order.slice(); },

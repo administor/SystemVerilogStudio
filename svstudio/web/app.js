@@ -48,6 +48,8 @@ const State = {
   compileOptions: "",   // free-form compile flags (txt), persisted in .svstudio
   runOptions: "",       // free-form runtime flags/plusargs (txt), persisted in .svstudio
   projectFile: "",      // associated .svstudio project file path (project-relative or absolute)
+  projectFiles: [],     // top-level *.svstudio files indexed when a folder is opened
+  compileLog: "",       // latest compile transcript (Compile Log bottom-panel tab)
   sourceLink: true,     // waveform double-click -> RTL source
   debug: null,          // active GUI debug session summary
   debugTime: 0,         // current debug cursor time
@@ -121,6 +123,16 @@ const MENUS = {
     { sep: true },
     { label: '格式化文档', shortcut: 'Alt+Shift+F', action: 'formatDocument' },
     { sep: true },
+    // Refactoring lives under Edit: it is a source-code transformation.
+    { label: '重构', shortcut: '', submenu: [
+      { label: '智能重构', shortcut: 'Ctrl+Shift+A', action: () => switchView('recommend') },
+      { label: '重构历史', shortcut: 'Ctrl+Alt+H', action: () => { togglePanel(true); switchPanelTab('history'); } },
+      { sep: true },
+      { label: '重命名符号', shortcut: 'F2', action: 'renameSymbol' },
+      { label: '提取模块…', shortcut: 'Ctrl+Shift+X', action: 'extractModule' },
+      { label: '提取端口…', shortcut: 'Ctrl+Shift+T', action: 'extractPort' },
+    ]},
+    { sep: true },
     { label: 'Vim 模式', shortcut: 'Ctrl+Alt+V', action: () => toggleVim() },
   ],
   understand: [
@@ -128,15 +140,9 @@ const MENUS = {
     { label: '模块视图', shortcut: 'Ctrl+Shift+M', action: () => switchView('metrics') },
     { label: '设计类图', shortcut: 'Ctrl+Shift+G', action: () => switchView('graph') },
     { label: '在项目中查找', shortcut: 'Ctrl+Shift+F', action: () => switchView('search') },
-    { sep: true },
-    { label: '智能重构', shortcut: 'Ctrl+Shift+A', action: () => switchView('recommend') },
-    { label: '重构历史', shortcut: 'Ctrl+Alt+H', action: () => { togglePanel(true); switchPanelTab('history'); } },
   ],
   verify: [
-    { label: 'Autorun', shortcut: 'Ctrl+Shift+R', action: 'autorun' },
-    { sep: true },
-    { label: '提取模块…', shortcut: 'Ctrl+Shift+X', action: 'extractModule' },
-    { label: '提取端口…', shortcut: 'Ctrl+Shift+T', action: 'extractPort' },
+    { label: 'Autorun (编译并运行)', shortcut: 'Ctrl+Shift+R', action: 'autorun' },
     { sep: true },
     { label: '编译 (Compile)', shortcut: 'Ctrl+Shift+B', action: 'runCompile' },
     { label: '仿真 (Simulate)', shortcut: 'F5', action: 'runSimulate' },
@@ -146,7 +152,7 @@ const MENUS = {
     { label: '详细编译日志 (Verbose)', shortcut: 'Ctrl+Alt+L', action: 'toggleVerboseLog' },
     { sep: true },
     { label: '编译选项…', shortcut: '', action: 'compileOptions' },
-    { label: '运行选项…', shortcut: '', action: 'runOptions' },
+    { label: '仿真选项…', shortcut: '', action: 'runOptions' },
     { sep: true },
     { label: '仿真配置...', shortcut: '', submenu: [
       { label: '仿真器选择', shortcut: '', action: 'runConfigSimulator' },
@@ -183,6 +189,11 @@ const MENUS = {
     { label: '完成', shortcut: 'Shift+F11', action: 'debugFinish' },
     { label: '重启调试', shortcut: 'Ctrl+Shift+F5', action: 'debugRestart' },
     { label: '在当前时刻添加断点', shortcut: 'F12', action: 'debugAddBreakpoint' },
+    { sep: true },
+    { label: '日志', shortcut: '', submenu: [
+      { label: '编译日志', shortcut: '', action: 'showCompileLog' },
+      { label: '仿真日志', shortcut: '', action: 'showSimLog' },
+    ]},
   ],
   collaborate: [
     { label: 'Git', shortcut: '', submenu: [
@@ -434,21 +445,29 @@ async function openProject(root) {
     _viewTouchedByUser = false;
     const info = await apiPost("/api/open", { root });
     State.root = info.root;
+    State.projectFiles = Array.isArray(info.project_files) ? info.project_files.slice() : [];
     setStatus(t('已打开：{0}（{1} 个文件）', info.root, info.files), true);
     await loadTree();
     // Restore compile/run options (and the associated project file) from the
     // project's .svstudio descriptor if one exists, so normal app restarts
-    // keep the user's compile/run option txt.
+    // keep the user's compile/run option txt. Top-level *.svstudio files were
+    // indexed by the backend (/api/open -> project_files); pick the folder's
+    // own descriptor first, otherwise the first indexed project file.
     State.projectFile = '';
     State.compileOptions = '';
     State.runOptions = '';
     try {
-      const pf = await apiPost('/api/project_file', { path: basename(State.root) + '.svstudio' });
-      const pd = (pf && pf.data) || {};
-      if (pd.root) {
-        State.projectFile = pf.path;
-        State.compileOptions = pd.compileOptions || '';
-        State.runOptions = pd.runOptions || '';
+      const own = basename(State.root) + '.svstudio';
+      const candidates = State.projectFiles.length ? State.projectFiles : [own];
+      const pick = candidates.find((n) => String(n).toLowerCase() === own.toLowerCase()) || candidates[0];
+      if (pick) {
+        const pf = await apiPost('/api/project_file', { path: pick });
+        const pd = (pf && pf.data) || {};
+        if (pd.root) {
+          State.projectFile = pf.path;
+          State.compileOptions = pd.compileOptions || '';
+          State.runOptions = pd.runOptions || '';
+        }
       }
     } catch (_) {}
     await showEditor();
@@ -491,7 +510,8 @@ function renderTree(nodes, container, depth) {
       const twist = document.createElement("span");
       twist.className = "twist codicon " + (isDir ? "codicon-chevron-right" : "");
       const icon = document.createElement("span");
-      icon.className = "ic codicon " + (isDir ? "codicon-folder" : "codicon-file-code");
+      const isProjectFile = !isDir && /\.svstudio$/i.test(it.name);
+      icon.className = "ic codicon " + (isDir ? "codicon-folder" : (isProjectFile ? "codicon-settings-gear" : "codicon-file-code"));
       const label = document.createElement("span");
       label.className = "label"; label.textContent = it.name;
       row.append(twist, icon, label);
@@ -733,9 +753,21 @@ function applyVimFromSettings() {
 let _viewTouchedByUser = false;
 function switchView(view, fromUser = true) {
   if (fromUser) _viewTouchedByUser = true;
+  // Waveform and logs live in the bottom panel as tabs, not as a full-area
+  // view: opening "waveform" raises the bottom panel on its wave tab while the
+  // upper source/feature area stays where it is.
+  if (view === "waveform") {
+    State.activeView = "waveform";
+    $$("#activitybar .act").forEach((b) => b.classList.toggle("active", b.dataset.view === "waveform"));
+    if (window.Dock && window.Dock.restore) window.Dock.restore("panel");
+    togglePanel(true);
+    switchPanelTab("wave");
+    loadWaveformView();
+    return;
+  }
   State.activeView = view;
   $$("#activitybar .act").forEach((b) => b.classList.toggle("active", b.dataset.view === view));
-  const featureViews = { metrics: "view-metrics", recommend: "view-recommend", graph: "view-graph", chat: "view-chat", search: "view-search", waveform: "view-waveform", coverage: "view-coverage", debug: "view-debug" };
+  const featureViews = { metrics: "view-metrics", recommend: "view-recommend", graph: "view-graph", chat: "view-chat", search: "view-search", coverage: "view-coverage", debug: "view-debug" };
   if (featureViews[view]) {
     $("#editorArea").classList.add("hidden");
     $("#featureArea").classList.remove("hidden");
@@ -744,7 +776,6 @@ function switchView(view, fromUser = true) {
     if (view === "recommend") loadRecommendations();
     if (view === "graph") showGraph();
     if (view === "search") enterSearchView();
-    if (view === "waveform") loadWaveformView();
     if (view === "coverage") loadCoverage();
   } else {
     // explorer / search -> show the editor
@@ -1894,6 +1925,9 @@ function handleMenuAction(action) {
     case 'debugFinish': debugStep('finish'); break;
     case 'debugRestart': debugStep('restart'); break;
     case 'debugAddBreakpoint': addDebugBreakpoint(); break;
+    case 'renameSymbol': doRename(); break;
+    case 'showCompileLog': togglePanel(true); switchPanelTab('clog'); break;
+    case 'showSimLog': togglePanel(true); switchPanelTab('slog'); reloadLogs(''); break;
     case 'runConfigSimulator': doConfigSimulator(); break;
     case 'runConfigFilelist': doConfigFilelist(); break;
     case 'runConfigParams': doConfigParams(); break;
@@ -2541,16 +2575,29 @@ async function doSyncCloud() {
   } catch (e) { setStatus('快照导出失败: ' + e.message, false); }
 }
 
+// Autorun = one click: locate Verilator (real adapter probe via /api/tools)
+// then compile + simulate in one shot. No option dialogs, no top-module
+// prompt unless the user configured a top in the project file.
 async function doAutorun() {
+  if (!State.root) { setStatus('请先打开一个项目', false); togglePanel(true); switchPanelTab('clog'); return; }
+  togglePanel(true);
+  switchPanelTab('clog');
   try {
     const data = await apiGet('/api/tools');
     const tools = data.tools || {};
-    const available = Object.entries(tools).filter(([,v]) => v).map(([k]) => k);
-    const missing = Object.entries(tools).filter(([,v]) => !v).map(([k]) => k);
-    let msg = t('已检测到的工具：') + (available.length ? available.join(', ') : t('无')) + '\n';
-    if (missing.length) msg += t('未安装的工具：') + missing.join(', ') + t('\n\n请安装所需工具后重试。');
-    else msg += t('\n所有工具就绪，可以开始仿真。');
-    doShowDialog(t('工具检查'), msg, available.length ? 'success' : 'info');
+    const paths = data.paths || {};
+    if (!tools.verilator) {
+      const msg = t('未找到 Verilator。请先安装 Verilator，或将其可执行文件放入内置工具目录后重试。');
+      State.compileLog = msg;
+      const clog = $('#compileLog');
+      if (clog) clog.textContent = msg;
+      setStatus(msg, false);
+      doShowDialog(t('工具检查'), msg, 'info');
+      return;
+    }
+    const vpath = paths.verilator || 'verilator';
+    setStatus(t('已找到 Verilator：') + vpath + ' · ' + t('开始一键编译运行…'), true);
+    await doRunAll(true);
   } catch (e) {
     doShowDialog(t('工具检查'), t('无法检测工具状态: ') + e.message, 'info');
   }
@@ -2634,10 +2681,18 @@ function doRunStop() {
 // Combined "Run" = compile then simulate in one shot. Reuses the same backend
 // adapter pipeline as the standalone compile/simulate actions (no hardcoded
 // subprocess), and aborts the simulate step if compile fails.
-async function doRunAll() {
+async function doRunAll(auto) {
   if (!State.root) { setStatus('请先打开一个项目', false); return; }
-  const top = await resolveRunTop();
-  if (top === null) return;
+  let top;
+  if (auto) {
+    // One-click Autorun: configured top if any, otherwise let the backend /
+    // Verilator auto-detect it (no modal prompt).
+    const cfg = await getConfigSilent();
+    top = (cfg && cfg.sim_params && cfg.sim_params.top) || State.simTop || '';
+  } else {
+    top = await resolveRunTop();
+    if (top === null) return;
+  }
   setStatus('编译中...');
   try {
     const cdata = await apiPost('/api/compile', { opts: buildRunOpts(top), ...optionPayload() });
@@ -2748,6 +2803,16 @@ async function reloadLogs(preferRel) {
   const logSel = $('#logSelect');
   const logContent = $('#logContent');
   if (!logSel) return;
+  // Always (re)bind: the log tab may be populated by a simulation before the
+  // waveform view has wired its first-open handlers.
+  logSel.onchange = async () => {
+    const p = logSel.value;
+    if (!p) return;
+    try {
+      const d = await apiGet('/api/logs/read?path=' + encodeURIComponent(p));
+      if (logContent) logContent.textContent = d.content || '';
+    } catch (e) { if (logContent) logContent.textContent = t('读取日志失败: ') + e.message; }
+  };
   try {
     const d = await apiGet('/api/logs/list');
     const logs = (d.logs || []);
@@ -2897,14 +2962,17 @@ async function doRegressReport() {
 
 /* ---------------- Debug Console rendering ---------------- */
 function appendDebug(html) {
-  const dc = document.querySelector('#debugConsole');
-  if (!dc) return;
-  // Drop the "run a simulation to see output here" placeholder the first time
-  // real output arrives, otherwise it sits on top of every transcript.
-  const ph = dc.querySelector(':scope > .kv');
-  if (ph) ph.remove();
-  dc.innerHTML += html;
-  dc.scrollTop = dc.scrollHeight;
+  // The Debug Console exists both in the GUI Debug view (#debugConsole) and
+  // in the bottom panel tab (#debugPanelConsole); keep both in sync.
+  document.querySelectorAll('#debugConsole, #debugPanelConsole').forEach((dc) => {
+    if (!dc) return;
+    // Drop the "run a simulation to see output here" placeholder the first time
+    // real output arrives, otherwise it sits on top of every transcript.
+    const ph = dc.querySelector(':scope > .kv');
+    if (ph) ph.remove();
+    dc.innerHTML += html;
+    dc.scrollTop = dc.scrollHeight;
+  });
 }
 
 let _dbgBlockSeq = 0;
@@ -2947,9 +3015,47 @@ function renderStage(st) {
   return h;
 }
 
+// Plain-text transcript for the dedicated Compile Log bottom-panel tab.
+function formatSimText(kind, data) {
+  const payload = (data && data.data) || {};
+  const lines = [];
+  const stamp = new Date().toLocaleString('zh-CN', { hour12: false });
+  lines.push('[' + stamp + '] ' + (kind === 'compile' ? '编译' : '仿真') +
+    (data && data.ok ? '成功' : '失败') +
+    (data && data.error ? ' - ' + data.error : ''));
+  if (payload.simulator) lines.push('simulator: ' + payload.simulator);
+  const srcs = payload.files || [];
+  if (srcs.length) lines.push('files (' + srcs.length + '):\n  ' + srcs.join('\n  '));
+  const stages = payload.stages || [];
+  if (stages.length) {
+    for (const st of stages) {
+      lines.push('');
+      lines.push('== ' + (st.name || 'run') + ' ==');
+      if (st.command) lines.push('$ ' + st.command);
+      if (st.cwd) lines.push('cwd: ' + st.cwd);
+      if (st.stdout) lines.push(String(st.stdout).replace(/\r\n?/g, '\n').replace(/\n+$/, ''));
+      if (st.stderr) lines.push(String(st.stderr).replace(/\r\n?/g, '\n').replace(/\n+$/, ''));
+      if (st.note) lines.push(st.note);
+      lines.push('exit_code=' + st.exit_code + (st.duration_ms ? ' duration_ms=' + st.duration_ms : ''));
+    }
+  } else {
+    if (data && data.stdout) lines.push(String(data.stdout).replace(/\r\n?/g, '\n').replace(/\n+$/, ''));
+    if (data && data.stderr) lines.push(String(data.stderr).replace(/\r\n?/g, '\n').replace(/\n+$/, ''));
+    if (data && data.exit_code != null) lines.push('exit_code=' + data.exit_code);
+  }
+  const diags = payload.diagnostics || [];
+  if (diags.length) {
+    lines.push('');
+    lines.push('== diagnostics ==');
+    for (const d of diags) {
+      lines.push('[' + d.severity + '] ' + d.file + ':' + d.line + ':' + d.column + ' ' + d.message);
+    }
+  }
+  return lines.join('\n');
+}
+
 function renderSimResult(kind, data) {
   togglePanel(true);
-  switchPanelTab('debug');
   const label = kind === 'compile' ? t('编译') : t('仿真');
   const blockId = 'dbgBlk' + (++_dbgBlockSeq);
   const ts = new Date().toLocaleTimeString('zh-CN', { hour12: false });
@@ -3009,10 +3115,10 @@ function renderSimResult(kind, data) {
   html += `</div>`;
 
   appendDebug(html);
-  document.querySelectorAll('#debugConsole .dbg-diag').forEach((el) => {
+  document.querySelectorAll('#debugConsole .dbg-diag, #debugPanelConsole .dbg-diag').forEach((el) => {
     el.onclick = () => jumpTo(el.dataset.file, parseInt(el.dataset.line, 10), 1);
   });
-  document.querySelectorAll('#debugConsole .dbg-copy').forEach((a) => {
+  document.querySelectorAll('#debugConsole .dbg-copy, #debugPanelConsole .dbg-copy').forEach((a) => {
     a.onclick = (ev) => {
       ev.preventDefault();
       const blk = document.getElementById(a.dataset.target);
@@ -3025,6 +3131,17 @@ function renderSimResult(kind, data) {
       }
     };
   });
+  // Dedicated log tabs in the bottom panel: compile log and simulation log.
+  if (kind === 'compile') {
+    State.compileLog = formatSimText('compile', data);
+    const clog = $('#compileLog');
+    if (clog) clog.textContent = State.compileLog;
+    const ci = $('#compileLogInfo');
+    if (ci) ci.textContent = ts + ' · ' + (data.ok ? t('成功') : t('失败'));
+    switchPanelTab('clog');
+  } else {
+    switchPanelTab('slog');
+  }
 }
 
 function renderRegress(data) {
@@ -3612,34 +3729,35 @@ function setDebugControls(on) {
 }
 
 function showOptionsDialog(which) {
+  // Compile options and simulation options are edited in separate dialogs
+  // (opened from their own menu items / toolbar buttons) — never both at once.
+  const isRun = which === 'run';
   const old = document.getElementById('menuDialog');
   if (old) old.remove();
   const d = document.createElement('div');
   d.id = 'menuDialog'; d.className = 'modal menu-dialog';
-  const ta = (id, label, val, active) =>
-    '<div style="margin-bottom:12px"><label style="display:block;color:#ccc;margin-bottom:4px;font-size:12px">' +
-    t(label) + (active ? ' ●' : '') + '</label>' +
-    '<textarea id="' + id + '" spellcheck="false" style="width:100%;height:110px;resize:vertical;' +
-    'box-sizing:border-box;padding:8px;background:#1e1e1e;color:#d4d4d4;border:1px solid ' +
-    (active ? '#007acc' : '#444') + ';font:12px monospace">' + esc(val) + '</textarea></div>';
+  const title = t(isRun ? '仿真选项' : '编译选项');
+  const val = isRun ? (State.runOptions || '') : (State.compileOptions || '');
   d.innerHTML = '<div class="palette-box" style="max-width:640px;padding:18px">' +
-    '<h3 style="margin:0 0 8px;color:#fff;font-weight:400">' +
-    t(which === 'run' ? '运行选项' : '编译选项') + '</h3>' +
+    '<h3 style="margin:0 0 8px;color:#fff;font-weight:400">' + title + '</h3>' +
     '<p style="color:#888;margin:0 0 14px;font-size:12px">' +
     t('每行一个选项；可用 # 注释，支持引号。选项会保存到当前 .svstudio 项目文件中。') + '</p>' +
-    ta('optCompile', '编译选项', State.compileOptions, which !== 'run') +
-    ta('optRun', '运行选项', State.runOptions, which === 'run') +
+    '<div style="margin-bottom:12px"><label style="display:block;color:#ccc;margin-bottom:4px;font-size:12px">' +
+    title + '</label>' +
+    '<textarea id="optValue" spellcheck="false" style="width:100%;height:140px;resize:vertical;' +
+    'box-sizing:border-box;padding:8px;background:#1e1e1e;color:#d4d4d4;border:1px solid #007acc;font:12px monospace">' +
+    esc(val) + '</textarea></div>' +
     '<div style="text-align:right">' +
     '<button id="optCancel" class="welcome-btn" style="background:#333;margin-right:8px">' + t('取消') + '</button>' +
     '<button id="optSave" class="welcome-btn">' + t('保存到项目文件') + '</button></div></div>';
   document.body.appendChild(d);
-  const c = d.querySelector('#optCompile'), r = d.querySelector('#optRun');
-  (which === 'run' ? r : c).focus();
+  const box = d.querySelector('#optValue');
+  box.focus();
   d.querySelector('#optCancel').onclick = () => d.remove();
   d.onclick = (e) => { if (e.target === d) d.remove(); };
   d.querySelector('#optSave').onclick = async () => {
-    State.compileOptions = c.value.trim();
-    State.runOptions = r.value.trim();
+    if (isRun) State.runOptions = box.value.trim();
+    else State.compileOptions = box.value.trim();
     const ok = await persistOptionsToProject();
     if (ok) setStatus(t('选项已保存到项目文件'), true);
     d.remove();

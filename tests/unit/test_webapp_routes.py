@@ -166,3 +166,20 @@ def test_extension_route_priority():
     finally:
         server.shutdown()
         webapp._EXT_CTX = prev
+
+
+def test_open_indexes_top_level_svstudio_project_files(tmp_path):
+    """Open indexes only top-level *.svstudio files and marks them in the tree."""
+    server, base = _start()
+    try:
+        (tmp_path / "demo.svstudio").write_text("{}", encoding="utf-8")
+        (tmp_path / "top.sv").write_text("module top; endmodule\n", encoding="utf-8")
+        sub = tmp_path / "sub"
+        sub.mkdir()
+        (sub / "nested.svstudio").write_text("{}", encoding="utf-8")
+        r = _post(base, "/api/open", {"root": str(tmp_path)})
+        assert os.path.normcase(r.get("root")) == os.path.normcase(str(tmp_path))
+        assert "demo.svstudio" in (r.get("project_files") or [])
+        assert "nested.svstudio" not in (r.get("project_files") or [])
+    finally:
+        server.shutdown()

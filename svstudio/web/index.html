@@ -287,41 +287,22 @@
               <pre id="debugConsole" class="debug-console-text" data-no-i18n></pre>
             </div>
           </div>
-          <div class="feature-view hidden" id="view-waveform">
-            <div class="view-header"><span class="codicon codicon-pulse"></span> <span data-i18n="wave.title">Simulation Waveform &amp; Log</span>
-              <span class="header-actions">
-                <select id="waveformSelect" class="search-ext" data-i18n-title="wave.select" title="Select a waveform library (.vcd)"></select>
-                <button id="waveformOpen" class="codicon-btn" data-i18n-title="wave.open.title" title="Open selected waveform (Verdi-style -ssf)"><span class="codicon codicon-open-preview"></span> <span data-i18n="wave.open">Open Waveform</span></button>
-                <label class="case-toggle"><input id="waveformAuto" type="checkbox" checked /> <span data-i18n="wave.auto">Auto-load latest waveform</span></label>
-              </span>
-            </div>
-            <div class="view-sub" id="waveformInfo">No waveform selected</div>
-            <div class="view-body waveform-layout">
-              <div class="waveform-pane" data-pane="waveform" data-pane-title="仿真波形" data-pane-kind="waveform">
-                <iframe id="waveformFrame" class="waveform-frame" title="Waveform"></iframe>
-              </div>
-              <div class="log-pane" data-pane="log" data-pane-title="仿真 Log" data-pane-kind="log">
-                <div class="log-header">
-                  <span class="codicon codicon-output"></span> <span data-i18n="log.pane">Simulation Log</span>
-                  <select id="logSelect" class="search-ext" data-i18n-title="log.select" title="Select a simulation log (.log)"></select>
-                </div>
-                <pre id="logContent" class="log-content" data-no-i18n>No log loaded yet</pre>
-              </div>
-            </div>
-          </div>
         </section>
       </div>
 
       <!-- resizer: bottom panel height -->
       <div id="panelResizer" class="resizer row" data-i18n-title="panel.resize" title="Drag to resize height"></div>
 
-      <!-- Bottom panel: problems (quick jump) -->
+      <!-- Bottom panel: problems / logs / waveform / debug quick jump -->
       <div id="panel" data-pane="panel" data-pane-title="底部面板" data-pane-kind="panel">
         <div class="panel-tabs">
           <button class="ptab active" data-ptab="problems"><span class="codicon codicon-warning"></span> <span data-i18n="panel.problems">Problems</span> <span class="cnt" id="problemsCount"></span></button>
           <button class="ptab" data-ptab="history"><span class="codicon codicon-history"></span> <span data-i18n="panel.history">History</span></button>
           <button class="ptab" data-ptab="debug"><span class="codicon codicon-debug"></span> <span data-i18n="panel.debug">Debug</span></button>
           <button class="ptab" data-ptab="lint"><span class="codicon codicon-check"></span> <span data-i18n="panel.lint">Lint</span> <span class="cnt" id="lintCount"></span></button>
+          <button class="ptab" data-ptab="wave"><span class="codicon codicon-pulse"></span> <span data-i18n="panel.wave">Waveform</span></button>
+          <button class="ptab" data-ptab="clog"><span class="codicon codicon-beaker"></span> <span data-i18n="panel.compileLog">Compile Log</span></button>
+          <button class="ptab" data-ptab="slog"><span class="codicon codicon-output"></span> <span data-i18n="panel.simLog">Sim Log</span></button>
           <button class="ptab" data-ptab="git"><span class="codicon codicon-git-branch"></span> <span data-i18n="panel.git">Git</span></button>
           <button class="ptab" data-ptab="ai"><span class="codicon codicon-comment-discussion"></span> <span data-i18n="panel.ai">AI</span></button>
           <button class="ptab-close" id="panelClose" data-i18n-title="panel.close" title="Close panel"><span class="codicon codicon-chrome-close"></span></button>
@@ -333,8 +314,38 @@
             <div id="diagList" class="list"><div class="kv" data-i18n="problems.diagEmpty">Syntax/type diagnostics appear here after opening or saving a file (and are underlined in the editor).</div></div>
           </div>
           <div class="pcontent" data-ptab="history"><div id="panelHistList" class="list"></div></div>
-          <div class="pcontent" data-ptab="debug"><div id="debugConsole" class="list"><div class="kv" data-i18n="debug.consoleEmpty">Debug Console — run a simulation to see signals and waveform output here</div></div></div>
+          <div class="pcontent" data-ptab="debug"><div id="debugPanelConsole" class="list"><div class="kv" data-i18n="debug.consoleEmpty">Debug Console — run a simulation to see signals and waveform output here</div></div></div>
           <div class="pcontent" data-ptab="lint"><div id="lintList" class="list"><div class="kv" data-i18n="lint.empty">Run Lint (Verify menu → Lint) to see static analysis results here</div></div></div>
+          <div class="pcontent" data-ptab="wave">
+            <div class="bottom-pane wave-pane" data-pane="waveform" data-pane-title="仿真波形" data-pane-kind="waveform">
+              <div class="log-header">
+                <span class="codicon codicon-pulse"></span> <span data-i18n="wave.title">Waveform</span>
+                <select id="waveformSelect" class="search-ext" data-i18n-title="wave.select" title="Select a waveform library (.vcd)"></select>
+                <button id="waveformOpen" class="codicon-btn" data-i18n-title="wave.open.title" title="Open selected waveform (Verdi-style -ssf)"><span class="codicon codicon-open-preview"></span> <span data-i18n="wave.open">Open Waveform</span></button>
+                <label class="case-toggle"><input id="waveformAuto" type="checkbox" checked /> <span data-i18n="wave.auto">Auto-load latest waveform</span></label>
+                <span class="view-sub" id="waveformInfo">No waveform selected</span>
+              </div>
+              <iframe id="waveformFrame" class="waveform-frame" title="Waveform"></iframe>
+            </div>
+          </div>
+          <div class="pcontent" data-ptab="clog">
+            <div class="bottom-pane log-pane" data-pane="clog" data-pane-title="编译日志" data-pane-kind="log">
+              <div class="log-header">
+                <span class="codicon codicon-beaker"></span> <span data-i18n="log.compile">Compile Log</span>
+                <span class="view-sub" id="compileLogInfo"></span>
+              </div>
+              <pre id="compileLog" class="log-content" data-no-i18n>No compile log yet — run Compile or Autorun</pre>
+            </div>
+          </div>
+          <div class="pcontent" data-ptab="slog">
+            <div class="bottom-pane log-pane" data-pane="log" data-pane-title="仿真日志" data-pane-kind="log">
+              <div class="log-header">
+                <span class="codicon codicon-output"></span> <span data-i18n="log.pane">Simulation Log</span>
+                <select id="logSelect" class="search-ext" data-i18n-title="log.select" title="Select a simulation log (.log)"></select>
+              </div>
+              <pre id="logContent" class="log-content" data-no-i18n>No log loaded yet</pre>
+            </div>
+          </div>
           <div class="pcontent" data-ptab="git">
             <div id="gitStatusLine" style="padding:6px 8px;color:#bbb;border-bottom:1px solid #333;font-size:12px" data-i18n="git.loading">Loading Git repository status…</div>
             <div id="gitPanel" style="display:flex;height:calc(100% - 29px);min-height:0">

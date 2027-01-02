@@ -566,7 +566,7 @@ class Acceptance:
                 if wf_btn.count():
                     wf_btn.first.click()
                     page.wait_for_timeout(1500)
-                    vis = page.locator("#view-waveform").is_visible()
+                    vis = page.locator(".pcontent[data-ptab=\"wave\"] .waveform-pane").is_visible()
                     self.check("UI waveform view visible", vis)
                     shot = os.path.join(out_dir, "exe-ui-waveform.png")
                     page.screenshot(path=shot, full_page=False)

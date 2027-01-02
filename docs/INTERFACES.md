@@ -204,10 +204,10 @@ class Extension(ABC):
 | GET | `/api/metrics` | — | 复杂度报告 |
 | GET | `/api/graph` | — | 设计图（重构前） |
 | GET | `/api/history?db=` | — | 重构历史 |
-| GET | `/api/tools` | — | 当前工具配置 |
+| GET | `/api/tools` | — | 工具可用性（经真实 AdapterRegistry 探测，含内置工具）：`{tools:{verilator,iverilog,vcs,xrun}, paths:{verilator,iverilog}}` |
 | GET | `/api/git_status` | — | Git 状态 |
 | GET | `/api/version` | — | 版本 |
-| POST | `/api/open` | `{root}` | 加载工程 |
+| POST | `/api/open` | `{root}` | 加载工程：`{root, files, project_files:[根目录一级 *.svstudio 文件名]}` |
 | POST | `/api/rename` | `{file, line, col, newName}` | `RenameResult` |
 | POST | `/api/extract` | `{file, start, end, newName}` | `RenameResult` |
 | POST | `/api/extract_module` | `{file, start, end, newName, ports?:[{name,direction}]}` | `{changed:[relPath...], ports:[{name,direction,reason}], module:string, instance:string}` |

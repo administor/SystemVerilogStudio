@@ -185,7 +185,11 @@ def capture_states(page, base: str, review_dir: Path = REVIEW_DIR) -> list[str]:
 
     for i, view in enumerate(VIEW_NAMES, start=2):
         page.click(f'[data-view="{view}"]')
-        page.wait_for_selector(f"#view-{view}:not(.hidden)", timeout=10000)
+        if view == "waveform":
+            # Waveform lives in a bottom-panel tab (not a full-area feature view).
+            page.wait_for_selector('.pcontent[data-ptab="wave"].active', timeout=10000)
+        else:
+            page.wait_for_selector(f"#view-{view}:not(.hidden)", timeout=10000)
         page.wait_for_timeout(400)
         saved.append(_shot(page, review_dir, f"{i:02d}-{view}"))
 
@@ -242,7 +246,7 @@ def capture_states(page, base: str, review_dir: Path = REVIEW_DIR) -> list[str]:
 
     # Verdi-style compile/run options txt dialog (persisted to .svstudio).
     page.click("#tbCompileOpts")
-    page.wait_for_selector("#optCompile", timeout=5000)
+    page.wait_for_selector("#optValue", timeout=5000)
     page.wait_for_timeout(200)
     saved.append(_shot(page, review_dir, "14-options"))
     page.evaluate("document.getElementById('menuDialog')?.remove()")

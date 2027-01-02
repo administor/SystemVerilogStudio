@@ -239,3 +239,63 @@ def test_language_setting_backend_default_english():
         assert s.language == lang
     s.apply_update({"language": "nope"})
     assert s.language == "en"
+
+
+# --- batch 2027-01-02: menu cleanup, tabbed waveform/log, pane window controls ---
+
+def test_refactor_submenu_lives_in_edit_and_logs_in_debug():
+    """Refactoring is a code edit; compile/sim logs open from the Debug menu."""
+    app = APP_JS.read_text(encoding="utf-8")
+    code_block = app.split("code: [", 1)[1].split("understand: [", 1)[0]
+    assert "label: '重构'" in code_block
+    for action in ("renameSymbol", "extractModule", "extractPort"):
+        assert action in code_block
+    assert "智能重构" not in app.split("understand: [", 1)[1].split("verify: [", 1)[0]
+    debug_block = app.split("debug: [", 1)[1].split("collaborate: [", 1)[0]
+    assert "label: '日志'" in debug_block
+    assert "showCompileLog" in debug_block and "showSimLog" in debug_block
+    verify_block = app.split("verify: [", 1)[1].split("debug: [", 1)[0]
+    assert "Autorun (编译并运行)" in verify_block and "仿真选项…" in verify_block
+
+
+def test_compile_and_run_options_dialogs_open_separately():
+    """One dialog edits exactly one options kind (#optValue), never both."""
+    app = APP_JS.read_text(encoding="utf-8")
+    assert 'id="optValue"' in app
+    assert "optCompile" not in app and "optRun" not in app
+    assert "showOptionsDialog('compile')" in app and "showOptionsDialog('run')" in app
+
+
+def test_autorun_finds_verilator_and_runs_compile_plus_sim():
+    """Autorun probes /api/tools and runs compile+simulate in one shot."""
+    app = APP_JS.read_text(encoding="utf-8")
+    body = app.split("async function doAutorun()", 1)[1].split("\nfunction ", 1)[0]
+    assert "/api/tools" in body and "tools.verilator" in body
+    assert "doRunAll(true)" in body
+    run = app.split("async function doRunAll(", 1)[1].split("\nfunction ", 1)[0]
+    assert "/api/compile" in run and "/api/simulate" in run
+
+
+def test_waveform_and_logs_are_bottom_panel_tabs_and_editable_tabs_close():
+    idx = INDEX.read_text(encoding="utf-8")
+    app = APP_JS.read_text(encoding="utf-8")
+    assert 'id="view-waveform"' not in idx
+    for tab in ("wave", "clog", "slog"):
+        assert 'data-ptab="%s"' % tab in idx
+    for el in ("waveformFrame", "compileLog", "logContent"):
+        assert 'id="%s"' % el in idx
+    assert 'tabclose codicon codicon-close' in app
+    assert "closeTab(path)" in app
+
+
+def test_pane_toolbar_has_min_max_close_and_boundary_hover_resize():
+    dock = (REPO_ROOT / "svstudio" / "web" / "app-dock.js").read_text(encoding="utf-8")
+    css = (REPO_ROOT / "svstudio" / "web" / "dock.css").read_text(encoding="utf-8")
+    styles = (REPO_ROOT / "svstudio" / "web" / "styles.css").read_text(encoding="utf-8")
+    for cls in ("pane-min", "pane-max", "pane-close"):
+        assert cls in dock, "missing toolbar button: " + cls
+    for fn in ("toggleMinimize", "toggleMaximize", "closePane", "restore: restore"):
+        assert fn in dock
+    assert "pane-minimized" in css and "pane-maximized" in css and "pane-closed" in css
+    assert ".resizer.col:hover::after" in styles and ".resizer.row:hover::after" in styles
+    assert "cursor: col-resize" in styles and "cursor: row-resize" in styles

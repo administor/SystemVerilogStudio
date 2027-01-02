@@ -126,13 +126,21 @@ body { display: flex; flex-direction: column; }
 .tnode .label { overflow: hidden; text-overflow: ellipsis; }
 .tnode.file .label { color: #cccccc; }
 
-/* ----- Resizers (draggable splitters) ----- */
-.resizer { flex: 0 0 auto; z-index: 5; }
-.resizer.col { width: 4px; cursor: col-resize; margin-left: -2px; margin-right: -2px;
-  background: transparent; }
-.resizer.col:hover { background: var(--focus); }
-.resizer.row { height: 4px; cursor: row-resize; background: transparent; }
-.resizer.row:hover { background: var(--focus); }
+/* ----- Resizers (draggable splitters) -----
+   The resize cursor only shows while the pointer is within the narrow strip
+   on a pane boundary; the blue highlight appears on hover, then click+ drag
+   resizes the pane. */
+.resizer { flex: 0 0 auto; z-index: 20; position: relative; background: transparent; }
+.resizer.col { width: 7px; margin-left: -3px; margin-right: -3px; cursor: col-resize; }
+.resizer.row { height: 7px; margin-top: -3px; margin-bottom: -3px; cursor: row-resize; }
+.resizer::after {
+  content: ""; position: absolute; background: transparent;
+  transition: background .1s ease; pointer-events: none;
+}
+.resizer.col::after { top: 0; bottom: 0; left: 2px; width: 3px; }
+.resizer.row::after { left: 0; right: 0; top: 2px; height: 3px; }
+.resizer.col:hover::after, .resizer.col:active::after,
+.resizer.row:hover::after, .resizer.row:active::after { background: var(--focus); }
 body.resizing, body.resizing * { cursor: inherit !important; user-select: none !important; }
 
 /* ----- Main area ----- */
@@ -235,6 +243,15 @@ body.resizing, body.resizing * { cursor: inherit !important; user-select: none !
 #diagList .row .ric.codicon-warning { color: #cca700; }
 .pcontent { display: none; height: 100%; }
 .pcontent.active { display: block; }
+/* Bottom-panel tabs that host a self-contained pane (waveform / compile log /
+   sim log): flex column so the iframe or <pre> fills the tab height. */
+.pcontent[data-ptab="wave"].active,
+.pcontent[data-ptab="clog"].active,
+.pcontent[data-ptab="slog"].active { display: flex; flex-direction: column; overflow: hidden; }
+.bottom-pane { flex: 1 1 auto; min-height: 0; min-width: 0; width: 100%; height: 100%;
+  display: flex; flex-direction: column; }
+.bottom-pane.wave-pane .waveform-frame { flex: 1 1 auto; width: 100%; height: auto; min-height: 0; }
+.bottom-pane .log-content { flex: 1 1 auto; min-height: 0; overflow: auto; }
 
 /* ----- Lists (problems / rec / history / metrics) ----- */
 .row { padding: 3px 14px; display: flex; align-items: flex-start; gap: 8px; cursor: pointer;
@@ -475,7 +492,8 @@ body.resizing, body.resizing * { cursor: inherit !important; user-select: none !
 .waveform-layout { display: flex; flex-direction: row; gap: 0; height: 100%; padding: 0; }
 .waveform-pane { flex: 1 1 62%; min-width: 0; min-height: 0; border-right: 1px solid #333; display: flex; }
 .waveform-frame { flex: 1; width: 100%; height: 100%; border: none; background: #1e1e1e; }
-.log-pane { flex: 1 1 38%; min-width: 220px; max-width: 52%; display: flex; flex-direction: column; min-height: 0; }
+.bottom-pane.log-pane { flex: 1 1 auto; min-width: 0; max-width: none; width: 100%;
+  display: flex; flex-direction: column; min-height: 0; }
 .log-header { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; padding: 6px 10px;
   background: #252526; color: #e6e6e6; font-size: 12px; border-bottom: 1px solid #333; }
 .log-header .codicon { color: var(--fg-dim); }

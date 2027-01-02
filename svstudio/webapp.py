@@ -311,10 +311,21 @@ def load_project(root: str) -> Dict[str, Any]:
             _suite().select_simulator(STATE["config"].simulator)
         except Exception:
             pass
-    return {"root": root, "files": len(project.files)}
+    # Index top-level .svstudio project descriptors so the IDE can associate
+    # the folder with its project file automatically on open.
+    project_files = []
+    try:
+        for name in sorted(os.listdir(root)):
+            full = os.path.join(root, name)
+            if os.path.isfile(full) and name.lower().endswith(".svstudio"):
+                project_files.append(name)
+    except OSError:
+        pass
+    return {"root": root, "files": len(project.files),
+            "project_files": project_files}
 
 
-def _tree(root: str, base: str):
+def _tree(root: str, base: str, depth: int = 0):
     out = []
     try:
         entries = sorted(os.listdir(root))
@@ -328,9 +339,13 @@ def _tree(root: str, base: str):
         rel = os.path.relpath(full, base)
         if os.path.isdir(full):
             out.append({"name": name, "path": rel, "type": "dir",
-                        "children": _tree(full, base)})
+                        "children": _tree(full, base, depth + 1)})
         elif name.lower().endswith((".sv", ".svh", ".v", ".vh")):
             out.append({"name": name, "path": rel, "type": "file"})
+        elif depth == 0 and name.lower().endswith(".svstudio"):
+            # Top-level project descriptor files are indexed alongside sources.
+            out.append({"name": name, "path": rel, "type": "file",
+                        "kind": "project"})
     return out
 
 
@@ -987,12 +1002,35 @@ class Handler(BaseHTTPRequestHandler):
         return (200, {"runs": runs})
 
     def _r_get_tools(self, qs):
-        tools = {"verilator": False, "iverilog": False, "vcs": False, "xrun": False}
-        for exe in ["verilator", "iverilog", "vlog", "xrun"]:
-            import shutil
+        """Honest tool inventory: probe through the real adapters so a bundled
+        Verilator (``svstudio/tools/<platform>/``) counts as found, not only a
+        binary that happens to sit on PATH."""
+        import shutil
 
-            tools[exe] = shutil.which(exe) is not None
-        return (200, {"tools": tools})
+        tools = {"verilator": False, "iverilog": False, "vcs": False, "xrun": False}
+        paths = {}
+        try:
+            from .adapters.sim_verilator import VerilatorSimulatorAdapter
+
+            vadp = VerilatorSimulatorAdapter()
+            tools["verilator"] = bool(vadp.is_available())
+            try:
+                paths["verilator"] = vadp._resolve_binary() or ""
+            except Exception:
+                paths["verilator"] = ""
+        except Exception:
+            pass
+        try:
+            from .adapters.sim_iverilog import IverilogSimulatorAdapter
+
+            ivadp = IverilogSimulatorAdapter()
+            tools["iverilog"] = bool(ivadp.is_available())
+            paths["iverilog"] = ivadp.path if ivadp.is_available() else ""
+        except Exception:
+            pass
+        tools["vcs"] = shutil.which("vcs") is not None
+        tools["xrun"] = shutil.which("xrun") is not None
+        return (200, {"tools": tools, "paths": paths})
 
     def _r_get_git_status(self, qs):
         root = STATE.get("root")

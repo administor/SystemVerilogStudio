@@ -375,33 +375,32 @@ def main() -> int:
                    isinstance(ann, dict) and ann.get("open", 0) == 1, json.dumps(ann))
         cdp.screenshot(out / "09-recommend-annotation.png")
 
-        # Waveform + log pane.
+        # Waveform + log live in separate tabs of the bottom panel.
         cdp.evaluate("switchView('waveform')")
         time.sleep(1.5)
         wave = cdp.evaluate("""(() => {
-          const layout = document.querySelector('.waveform-layout');
-          const box = (s) => { const e = document.querySelector(s); if (!e) return 0;
-            return Math.round(e.getBoundingClientRect().width); };
-          const cols = layout ? getComputedStyle(layout).gridTemplateColumns : '';
-          const display = layout ? getComputedStyle(layout).display : '';
-          const paneW = box('.waveform-pane'), logW = box('.log-pane');
+          const panel = document.querySelector('#panel');
+          const waveTab = document.querySelector('.ptab[data-ptab="wave"]');
+          const wavePane = document.querySelector('.pcontent[data-ptab="wave"] .waveform-pane');
           const frame = document.querySelector('#waveformFrame');
           const log = document.querySelector('#logContent');
+          const r = wavePane ? wavePane.getBoundingClientRect() : {width:0, height:0};
           let frameBg = null;
           try {
             const d = frame.contentDocument;
             if (d && d.body) frameBg = getComputedStyle(d.body).backgroundColor;
           } catch (e) { frameBg = 'cross-origin'; }
-          return {cols: cols, display: display, paneW: paneW, logW: logW,
+          return {panelOpen: !!panel && !panel.classList.contains('hidden'),
+                  waveActive: !!waveTab && waveTab.classList.contains('active'),
+                  paneW: Math.round(r.width), paneH: Math.round(r.height),
                   frameSrc: frame ? frame.src : '', frameBg: frameBg,
                   logLen: log ? log.textContent.trim().length : 0,
                   logHead: log ? log.textContent.trim().slice(0, 60) : ''};
         })()""")
-        # The pane is a flex row (62% / 38%), not a CSS grid -- both panes
-        # having real width is the layout contract we care about.
-        report.add("waveform/log is a 2-column layout",
-                   isinstance(wave, dict) and wave.get("paneW", 0) > 0
-                   and wave.get("logW", 0) > 0,
+        report.add("waveform lives in a bottom-panel tab with real size",
+                   isinstance(wave, dict) and wave.get("panelOpen") is True
+                   and wave.get("waveActive") is True
+                   and wave.get("paneW", 0) > 0 and wave.get("paneH", 0) > 0,
                    json.dumps(wave))
         report.add("waveform iframe loaded a VCD",
                    isinstance(wave, dict) and "/api/waveform/view" in wave.get("frameSrc", ""),
@@ -409,10 +408,23 @@ def main() -> int:
         report.add("waveform page uses dark theme (matches IDE chrome)",
                    isinstance(wave, dict) and rgb_is_dark(wave.get("frameBg", "")),
                    json.dumps(wave))
-        report.add("simulation log auto-loaded (not the placeholder)",
-                   isinstance(wave, dict) and wave.get("logLen", 0) > 0
-                   and "尚未加载日志" not in wave.get("logHead", ""),
-                   json.dumps(wave))
+        simlog = cdp.evaluate("""(() => {
+          const tab = document.querySelector('.ptab[data-ptab="slog"]');
+          if (tab) tab.click();
+          const log = document.querySelector('#logContent');
+          const pane = document.querySelector('.pcontent[data-ptab="slog"]');
+          return {slogActive: !!pane && pane.classList.contains('active'),
+                  panelOpen: !document.querySelector('#panel').classList.contains('hidden'),
+                  logLen: log ? log.textContent.trim().length : 0,
+                  logHead: log ? log.textContent.trim().slice(0, 60) : ''};
+        })()""")
+        report.add("simulation log has its own bottom-panel tab (auto-loaded)",
+                   isinstance(simlog, dict) and simlog.get("slogActive") is True
+                   and simlog.get("logLen", 0) > 0
+                   and "尚未加载日志" not in simlog.get("logHead", ""),
+                   json.dumps(simlog))
+        # Return to the waveform tab for the interactive viewer assertions below.
+        cdp.evaluate("document.querySelector('.ptab[data-ptab=\"wave\"]').click()")
 
         # ---- Verdi-style interactive waveform (INTERFACES.md 12.3.1) ----
         # The viewer lives inside the same-origin iframe; reach into it via
@@ -511,7 +523,7 @@ def main() -> int:
             popped: Dock.isPopped('log'), mode: Dock.mode('log'),
             overlayWins: document.querySelectorAll('.float-window, [class*="float-"]').length,
             placeholder: !!document.querySelector('[data-pane-placeholder="log"]'),
-            offsite: !!document.querySelector('#view-waveform .log-pane.pane-offsite'),
+            offsite: !!document.querySelector('.log-pane.pane-offsite'),
             last: Dock.lastWindow(), windows: Dock.windows(),
             dotted: {
               badges: document.querySelectorAll('.badge, [id$="Badge"]').length,
@@ -566,7 +578,7 @@ def main() -> int:
         time.sleep(1.2)
         docked_via_child = cdp.evaluate("""(() => ({
             popped: Dock.isPopped('log'),
-            offsite: !!document.querySelector('#view-waveform .log-pane.pane-offsite'),
+            offsite: !!document.querySelector('.log-pane.pane-offsite'),
             placeholder: !!document.querySelector('[data-pane-placeholder="log"]')
         }))()""")
         report.add("detached window renders the pane snapshot from the bus",
@@ -586,8 +598,8 @@ def main() -> int:
           return {popped: Dock.isPopped('log'),
             overlayWins: document.querySelectorAll('.float-window, [class*="float-"]').length,
             placeholder: !!document.querySelector('[data-pane-placeholder="log"]'),
-            offsite: !!document.querySelector('#view-waveform .log-pane.pane-offsite'),
-            nodeBack: !!document.querySelector('#view-waveform .log-pane')};
+            offsite: !!document.querySelector('.log-pane.pane-offsite'),
+            nodeBack: !!document.querySelector('.log-pane')};
         })()""")
         dock = {"ok": (popped_state or {}).get("ok"),
                 "panes": (popped_state or {}).get("panes", []),

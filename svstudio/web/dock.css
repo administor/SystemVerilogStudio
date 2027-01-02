@@ -79,13 +79,45 @@
   background: transparent; border: none; border-radius: 3px; color: #bbbbbb; cursor: pointer;
 }
 .pane-btn:hover { background: #094771; color: #fff; }
+.pane-btn.active { background: #094771; color: #fff; }
 .pane-btn .codicon { font-size: 14px; }
-/* Avoid overlapping view-header action buttons / panel tabs / log header.
-   Only ONE "…" button now (was three icons). */
-.view-header .header-actions { padding-right: 34px; }
-.panel-tabs { padding-right: 34px; }
-.log-header { padding-right: 34px; }
+/* Avoid overlapping view-header action buttons / panel tabs / log header. */
+.view-header .header-actions { padding-right: 92px; }
+.panel-tabs { padding-right: 96px; }
+.log-header { padding-right: 96px; }
 .log-header .search-ext { margin-right: 0; }
+#editorTabs { padding-right: 92px; }
+
+/* ----- Pane window controls: minimize / maximize / close ----- */
+[data-pane].pane-closed { display: none !important; }
+
+/* Minimize: collapse the pane to a slim strip (its toolbar stays reachable). */
+#primarySidebar.pane-minimized {
+  width: 34px !important; min-width: 34px !important; flex: 0 0 34px !important;
+  overflow: hidden !important;
+}
+#primarySidebar.pane-minimized > *:not(.pane-tools) { display: none !important; }
+#primarySidebar.pane-minimized > .pane-tools { flex-direction: column; right: 5px; top: 4px; }
+#panel.pane-minimized { height: 30px !important; min-height: 30px !important; flex: 0 0 30px !important; }
+#panel.pane-minimized .panel-body { display: none !important; }
+#editorArea.pane-minimized, .feature-view.pane-minimized {
+  max-height: 35px !important; height: 35px !important; bottom: auto !important;
+  overflow: hidden !important;
+}
+.feature-view.pane-minimized .view-header { border-bottom: none; }
+.bottom-pane.pane-minimized { max-height: 34px !important; overflow: hidden !important; }
+
+/* Maximize: fill the whole workbench area below the title bar. */
+[data-pane].pane-maximized {
+  position: fixed !important;
+  top: 30px !important; left: 0 !important; right: 0 !important; bottom: 22px !important;
+  width: auto !important; height: auto !important;
+  max-width: none !important; max-height: none !important;
+  min-width: 0 !important; min-height: 0 !important;
+  z-index: 900 !important; display: flex !important; flex-direction: column;
+  box-shadow: 0 0 0 1px #007acc, 0 8px 30px #000a;
+  background: var(--bg-editor, #1e1e1e);
+}
 
 /* ----- "…" pane menu (app-dock.js) ----- */
 .pane-menu {
